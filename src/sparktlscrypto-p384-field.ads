@@ -1,20 +1,22 @@
---  SPARKTLS P-384 Field Arithmetic (internal)
+--  SPARKTLS P-384 Field & Point Primitives (internal)
 --
---  Montgomery-based arithmetic mod p384 using SPARK-proven BigNat.
---  Shared by P384.ECDSA and P384.Point.
+--  Field elements use Fiat Crypto's 6x64-bit Montgomery representation
+--  (Coq-verified, mechanically generated from fiat-crypto p384_64.c).
+--  Shared by P384.Point and P384.ECDSA.
 
-with SPARKNaCl;        use SPARKNaCl;
-with SPARKTLSCrypto.BigNat64;  use SPARKTLSCrypto.BigNat64;
+with Interfaces; use Interfaces;
+with SPARKNaCl;  use SPARKNaCl;
+with SPARKTLSCrypto.Fiat_P384;
 
 package SPARKTLSCrypto.P384.Field with
    SPARK_Mode => On
 is
-   pragma Elaborate_Body;
-   --  384 bits = 6 x 64-bit limbs. Moved from the 32-bit BigNat to
-   --  BigNat64 on 2026-09-10: one 64x64->128 multiply replaces four
-   --  32x32->64 ones, so the Montgomery inner loop runs 36 iterations
-   --  instead of 144.
    W384 : constant := 6;
+
+   subtype P384_FE is SPARKTLSCrypto.Fiat_P384.FE;
+
+   FE_Zero : constant P384_FE := SPARKTLSCrypto.Fiat_P384.FE_Zero;
+   FE_One  : constant P384_FE := SPARKTLSCrypto.Fiat_P384.FE_One;
 
    --  P-384 constants (big-endian byte arrays)
    P384_P : constant Byte_Seq (0 .. 47) :=
@@ -49,87 +51,113 @@ is
       16#0A#, 16#60#, 16#B1#, 16#CE#, 16#1D#, 16#7E#, 16#81#, 16#9D#,
       16#7A#, 16#43#, 16#1D#, 16#7C#, 16#90#, 16#EA#, 16#0E#, 16#5F#);
 
-   --  Jacobian point type using BigNat
+   --  Curve parameter b in Fiat_P384 Montgomery representation (b * 2^384 mod p)
+   P384_B_Mont : constant P384_FE :=
+     (16#0811_8871_9D41_2DCC#,
+      16#F729_ADD8_7A4C_32EC#,
+      16#77F2_209B_1920_022E#,
+      16#E337_4BEE_9493_8AE2#,
+      16#B62B_21F4_1F02_2094#,
+      16#CD08_114B_604F_BFF9#);
+
+   --  Jacobian coordinates: affine (X, Y) = (x / z^2, y / z^3).
+   --  Point at infinity has Z = 0.
    type Jacobian is record
-      X, Y, Z : Big_Nat;
+      X : P384_FE := FE_Zero;
+      Y : P384_FE := FE_Zero;
+      Z : P384_FE := FE_Zero;
    end record;
 
-   P : constant Big_Nat :=
-     (Len => W384,
-      W   => (16#00000000FFFFFFFF#, 16#FFFFFFFF00000000#, 16#FFFFFFFFFFFFFFFE#,
-              16#FFFFFFFFFFFFFFFF#, 16#FFFFFFFFFFFFFFFF#, 16#FFFFFFFFFFFFFFFF#,
-              others => 0));
-   --  -P^-1 mod 2^64 (P mod 2^64 = 2^32 - 1, whose inverse is -(2^32 + 1))
-   P_M0I : constant Word := 16#0000000100000001#;
+   P384_Identity : constant Jacobian :=
+     (X => FE_Zero, Y => FE_One, Z => FE_Zero);
 
-   function Initialized return Boolean is (P.Len = W384)
+   function Initialized return Boolean is (True)
      with Ghost;
 
-   --  Field arithmetic mod p (Montgomery form)
-   --  All field elements must have Len = W384
-   procedure FE_Add (D : out Big_Nat; A, B : Big_Nat)
-   with Pre  => A.Len = W384 and B.Len = W384 and P.Len = W384,
-        Post => D.Len = W384;
-   procedure FE_Sub (D : out Big_Nat; A, B : Big_Nat)
-   with Pre  => A.Len = W384 and B.Len = W384 and P.Len = W384,
-        Post => D.Len = W384;
-   procedure FE_Mul (D : out Big_Nat; A, B : Big_Nat)
-   with Pre  => A.Len = W384 and B.Len = W384 and P.Len = W384,
-        Post => D.Len = W384;
-   procedure FE_Sqr (D : out Big_Nat; A : Big_Nat)
-   with Pre  => A.Len = W384 and P.Len = W384,
-        Post => D.Len = W384;
-   procedure FE_To_Monty (X : in out Big_Nat)
-   with Pre  => X.Len = W384 and P.Len = W384,
-        Post => X.Len = W384;
-   procedure FE_From_Monty (D : out Big_Nat; A : Big_Nat)
-   with Pre  => A.Len = W384 and P.Len = W384,
-        Post => D.Len = W384;
-   procedure FE_Inv (D : out Big_Nat; A : Big_Nat)
-   with Pre  => A.Len = W384 and P.Len = W384,
-        Post => D.Len = W384;
-   function  FE_Is_Zero (A : Big_Nat) return Boolean;
+   ---------------------------------------------------------------
+   --  Constant-time helpers
+   ---------------------------------------------------------------
 
-   --  All-ones when V = 0, all-zeros otherwise: OR-reduction, no branch
-   --  on the data. The mask form of FE_Is_Zero, for callers that fold a
-   --  zero test into a constant-time verdict.
-   function  FE_Zero_Mask (V : Big_Nat) return Word;
+   function CT_NEQ (A, B : U32) return U32 with Inline;
+   function CT_EQ  (A, B : U32) return U32 with Inline;
 
-   --  All-ones when the 48-byte big-endian value is < p, all-zeros
-   --  otherwise (SEC 1 3.2.2.1 coordinate range check). Uses the CT_Sub
-   --  borrow; no branch on the data.
-   function  Coord_Below_P_Mask (Bytes : Byte_Seq) return Word
-   with Pre => Bytes'Length = 48 and P.Len = W384;
+   procedure CT_Copy
+     (Ctl : in     U32;
+      Dst : in out P384_FE;
+      Src : in     P384_FE) with Inline;
 
-   --  Point operations (all require/preserve Len = W384)
-   procedure Point_Double (Q : in out Jacobian)
-   with Pre  => Q.X.Len = W384 and Q.Y.Len = W384 and Q.Z.Len = W384
-                and P.Len = W384,
-        Post => Q.X.Len = W384 and Q.Y.Len = W384 and Q.Z.Len = W384;
-   procedure Point_Add (P1 : in out Jacobian; P2 : Jacobian)
-   with Pre  => P1.X.Len = W384 and P1.Y.Len = W384 and P1.Z.Len = W384
-                and P2.X.Len = W384 and P2.Y.Len = W384 and P2.Z.Len = W384
-                and P.Len = W384,
-        Post => P1.X.Len = W384 and P1.Y.Len = W384 and P1.Z.Len = W384;
-   procedure Scalar_Mul (P_Pt : in out Jacobian; K : Byte_Seq)
-   with Pre  => P_Pt.X.Len = W384 and P_Pt.Y.Len = W384 and P_Pt.Z.Len = W384
-                and P.Len = W384,
-        Post => P_Pt.X.Len = W384 and P_Pt.Y.Len = W384 and P_Pt.Z.Len = W384;
-   procedure To_Affine (Pt : in out Jacobian)
-   with Pre  => Pt.X.Len = W384 and Pt.Y.Len = W384 and Pt.Z.Len = W384
-                and P.Len = W384,
-        Post => Pt.X.Len = W384 and Pt.Y.Len = W384 and Pt.Z.Len = W384;
+   procedure CT_Copy_Point
+     (Ctl : in     U32;
+      Dst : in out Jacobian;
+      Src : in     Jacobian) with Inline;
+
+   procedure Sanitize_FE (X : out P384_FE)
+   with Global => null, No_Inline;
+
+   procedure Sanitize_Jacobian (Q : out Jacobian)
+   with Global => null, No_Inline;
+
+   ---------------------------------------------------------------
+   --  Field arithmetic mod p (Montgomery form, Fiat_P384)
+   ---------------------------------------------------------------
+
+   function Add_F384    (A, B : P384_FE) return P384_FE with Inline;
+   function Sub_F384    (A, B : P384_FE) return P384_FE with Inline;
+   function Mul_F384    (A, B : P384_FE) return P384_FE with Inline;
+   function Square_F384 (A    : P384_FE) return P384_FE with Inline;
+   function Opp_F384    (A    : P384_FE) return P384_FE with Inline;
+
+   --  Modular inversion in GF(p): D := A^(p-2) mod p (Montgomery domain)
+   procedure FE_Inv (D : out P384_FE; A : in P384_FE);
+
+   function FE_Is_Zero   (A : P384_FE) return Boolean;
+   function FE_Zero_Mask (A : P384_FE) return Unsigned_64;
+
+   --  Big-endian 48 bytes <-> Montgomery FE
+   procedure Bytes_To_FE
+     (Dst : out P384_FE;
+      Src : in  Byte_Seq)
+   with Pre => Src'Length = 48;
+
+   procedure FE_To_Bytes
+     (Dst : out Byte_Seq;
+      Src : in  P384_FE)
+   with Pre  => Dst'Length = 48,
+        Relaxed_Initialization => Dst,
+        Post => Dst'Initialized;
+
+   --  All-ones when the 48-byte big-endian value is < p, all-zeros otherwise
+   --  (SEC 1 3.2.2.1 range check). Branchless borrow chain.
+   function Coord_Below_P_Mask (Bytes : Byte_Seq) return Unsigned_64
+   with Pre => Bytes'Length = 48;
+
+   ---------------------------------------------------------------
+   --  Jacobian point primitives (matching P256.Point)
+   ---------------------------------------------------------------
+
+   --  Point doubling (EFD dbl-2001-b for a = -3: 3M + 5S)
+   procedure Point_Double (Q : in out Jacobian);
+
+   --  Full Jacobian addition (11M + 5S). Ret = 1 if r /= 0, else 0.
+   procedure Point_Add
+     (P1  : in out Jacobian;
+      P2  : in     Jacobian;
+      Ret :    out U32);
+
+   --  Mixed Jacobian + affine addition (P2.Z = 1, 8M + 3S).
+   procedure Point_Add_Mixed
+     (P1  : in out Jacobian;
+      P2  : in     Jacobian;
+      Ret :    out U32);
+
+   --  Convert Jacobian point to affine (Z := 1, or all zeros if Z = 0)
+   procedure To_Affine (Pt : in out Jacobian);
 
    --  Build generator point in Montgomery/Jacobian form
-   procedure Make_Generator (G : out Jacobian)
-   with Pre  => P.Len = W384,
-        Post => G.X.Len = W384 and G.Y.Len = W384 and G.Z.Len = W384
-                and P.Len = W384;
+   procedure Make_Generator (G : out Jacobian);
 
-   --  Build a point from 48-byte big-endian X, Y coordinates
+   --  Build an affine Jacobian point (Z = 1) from 48-byte big-endian X, Y
    procedure Make_Point (Pt : out Jacobian; Qx, Qy : Byte_Seq)
-   with Pre  => Qx'Length = 48 and Qy'Length = 48 and P.Len = W384,
-        Post => Pt.X.Len = W384 and Pt.Y.Len = W384 and Pt.Z.Len = W384
-                and P.Len = W384;
+   with Pre => Qx'Length = 48 and Qy'Length = 48;
 
 end SPARKTLSCrypto.P384.Field;

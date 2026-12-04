@@ -1,9 +1,15 @@
---  SPARKTLS P-384 Point Arithmetic for ECDHE
+--  SPARKTLS P-384 Point Arithmetic for ECDHE & ECDSA
 --
---  Provides scalar multiplication on the P-384 curve
---  for key exchange.  Reuses Big_Int infrastructure from RSA.
+--  Pure-SPARK Fiat_P384 implementation matching SPARKTLSCrypto.P256.Point:
+--    * Secret-scalar generator multiplication: 6-bit Booth fixed-base table
+--      (SPARKTLSCrypto.P384.Fixed_Base) with constant-time 32-entry scan and
+--      scalar + projective-coordinate blinding.
+--    * Secret-scalar variable-base multiplication: 4-bit fixed-window table
+--      with constant-time 15-entry scan and scalar + coordinate blinding.
+--    * Public-scalar verification (P384_Muladd): wNAF-5 + direct-indexed
+--      fixed-base lookup.
 
-with SPARKNaCl;                use SPARKNaCl;
+with SPARKNaCl;                 use SPARKNaCl;
 with SPARKTLSCrypto.BigNat64;
 with SPARKTLSCrypto.P384.Field;
 
@@ -44,27 +50,18 @@ is
    --  Blinded forms for secret scalars: the P-384 counterpart of the
    --  P-256 entries in SPARKTLSCrypto.P256.Point. Blind is Blind_Len
    --  fresh random bytes from the caller's CSPRNG: bytes 0 .. 7 give r,
-   --  and the scalar the ladder walks is k + r * n (448 bits, the same
-   --  point with different ladder bits every time); bytes 8 .. 55 give
-   --  lambda, and the input point's projective representation is
-   --  randomised (X lambda^2, Y lambda^3, Z lambda) before the ladder,
-   --  so no intermediate coordinate is a function of the key alone. A
-   --  lambda that is zero or not below p is replaced by one (unblinded
-   --  coordinates, still correct). The results equal those of the
-   --  unblinded entries; the smoke tests check it.
+   --  and the scalar walked is k + r * n (448 bits); bytes 8 .. 55 give
+   --  lambda, randomising projective coordinates (X lambda^2, Y lambda^3,
+   --  Z lambda). A lambda that is zero or not below p is replaced by one.
    Blind_Len : constant := 56;
 
    procedure Scalar_Mul_Blinded
      (P_Pt  : in out Field.Jacobian;
       K     : in     Byte_Seq;
       Blind : in     Byte_Seq)
-   with Pre  => K'First = 0 and K'Length = 48
-                and Blind'First = 0 and Blind'Length = Blind_Len
-                and P_Pt.X.Len = Field.W384 and P_Pt.Y.Len = Field.W384
-                and P_Pt.Z.Len = Field.W384
-                and Field.Initialized,
-        Post => P_Pt.X.Len = Field.W384 and P_Pt.Y.Len = Field.W384
-                and P_Pt.Z.Len = Field.W384;
+   with Pre => K'First = 0 and K'Length = 48
+               and Blind'First = 0 and Blind'Length = Blind_Len
+               and Field.Initialized;
 
    procedure P384_Mulgen_Blinded
      (PK_Out : out Byte_Seq;
@@ -84,6 +81,25 @@ is
    with Pre => SK'First = 0 and SK'Length = 48
                and Peer_PK'First = 0 and Peer_PK'Length = 97
                and Blind'First = 0 and Blind'Length = Blind_Len
+               and Field.Initialized;
+
+   --  Public-input combined multiply-add for ECDSA verification ONLY:
+   --  Computes Out_X := x-coordinate of ([U2] * (Qx, Qy) + [U1] * G) and sets
+   --  Valid_Mask to all-ones iff (Qx, Qy) is valid and the sum is not infinity
+   --  (all-zeros otherwise), without branching on (Qx, Qy).
+   --  NEVER call with secret scalars (uses wNAF-5 and direct table indexing).
+   procedure P384_Muladd_Verify
+     (Out_X      : out Byte_Seq;
+      Valid_Mask : out SPARKTLSCrypto.BigNat64.Word;
+      Qx         : in  Byte_Seq;
+      Qy         : in  Byte_Seq;
+      U1         : in  Byte_Seq;
+      U2         : in  Byte_Seq)
+   with Pre => Out_X'First = 0 and Out_X'Length = 48
+               and Qx'First = 0 and Qx'Length = 48
+               and Qy'First = 0 and Qy'Length = 48
+               and U1'First = 0 and U1'Length = 48
+               and U2'First = 0 and U2'Length = 48
                and Field.Initialized;
 
 end SPARKTLSCrypto.P384.Point;

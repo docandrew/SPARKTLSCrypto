@@ -1,66 +1,205 @@
---  SPARKTLS ECDSA P-384 Signature Verification
---  Uses shared P384.Field for field/point arithmetic,
---  and SPARK-proven BigNat for group order arithmetic.
+--  SPARKTLS ECDSA P-384 Signature Verification and Signing (body)
+--
+--  All group-order arithmetic mod n uses SPARKTLSCrypto.Fiat_P384_Scalar
+--  (Coq-verified 6x64-bit Montgomery); all curve arithmetic uses
+--  SPARKTLSCrypto.P384.Point (Fiat_P384 + 6-bit fixed-base + wNAF-5).
 
-with Interfaces;           use Interfaces;
-with SPARKTLSCrypto.BigNat64;    use SPARKTLSCrypto.BigNat64;
-with SPARKTLSCrypto.P384.Field;  use SPARKTLSCrypto.P384.Field;
-with SPARKTLSCrypto.P384.Point;
+with Interfaces;                      use Interfaces;
+with SPARKTLSCrypto.Fiat_P384_Scalar;
+with SPARKTLSCrypto.P384.Field;
 
 package body SPARKTLSCrypto.P384.ECDSA with
    SPARK_Mode => On
 is
-   ----------------------------------------------------------------------------
-   --  N and N_M0I are declared in the spec (with Initial_Condition)
-   --  so the prover knows N.Len = W384 globally after elaboration.
-   ----------------------------------------------------------------------------
+   package FS renames SPARKTLSCrypto.Fiat_P384_Scalar;
+   subtype Scalar_FE is FS.FE;
 
-   --  Group order field operations (using BigNat directly)
-   procedure Mul_Mod_N (D : out Big_Nat; A, B : Big_Nat) is
+   procedure Sanitize_Scalar (X : out Scalar_FE)
+   with Global => null, No_Inline
+   is
    begin
-      Monty_Mul (D, A, B, N, N_M0I);
-   end Mul_Mod_N;
+      X := (others => 0);
+      pragma Inspection_Point (X);
+   end Sanitize_Scalar;
 
-   procedure Inv_Mod_N (D : out Big_Nat; A : Big_Nat) is
-      NM2    : Byte_Seq (0 .. 47) := P384_N;
-      Result : Big_Nat;
+   --  Returns True iff 48-byte big-endian Src is in [1, n - 1]
+   function Scalar_In_Range (Src : Byte_Seq) return Boolean
+   with Pre => Src'Length = 48
+   is
+      Borrow : U32 := 0;
+      D      : U32;
+      Or_All : Byte := 0;
    begin
-      NM2 (47) := NM2 (47) - 2;
-      Modpow (Result, A, NM2, N, N_M0I);
-      D := Result;
+      for I in reverse I32 range 0 .. 47 loop
+         Or_All := Or_All or Src (Src'First + I);
+         D := U32 (Src (Src'First + I)) - U32 (Field.P384_N (I)) - Borrow;
+         Borrow := Shift_Right (D, 31);
+      end loop;
+      return Or_All /= 0 and then Borrow = 1;
+   end Scalar_In_Range;
+
+   --  Decode 48-byte big-endian integer (0 <= Src < 2^384), reduce mod n
+   --  branchlessly (subtract n once if Src >= n, since 2^384 < 2*n), and
+   --  convert into Fiat_P384_Scalar Montgomery form.
+   procedure Bytes_To_Scalar_Mont
+     (Dst : out Scalar_FE;
+      Src : in  Byte_Seq)
+   with Pre => Src'Length = 48
+   is
+      LE   : Byte_Seq (0 .. 47);
+      Raw  : Scalar_FE;
+      Diff : Scalar_FE;
+      B    : Unsigned_64 := 0;
+      Mask : Unsigned_64;
+   begin
+      for I in I32 range 0 .. 47 loop
+         LE (I) := Src (Src'First + 47 - I);
+      end loop;
+      Raw := FS.From_Bytes (LE);
+
+      --  Trial subtraction: Diff := Raw - P384_Order
+      for I in 0 .. 5 loop
+         declare
+            D1 : constant Unsigned_64 := Raw (I) - FS.P384_Order (I);
+            B1 : constant Unsigned_64 := Boolean'Pos (Raw (I) < FS.P384_Order (I));
+            D2 : constant Unsigned_64 := D1 - B;
+            B2 : constant Unsigned_64 := Boolean'Pos (D1 < B);
+         begin
+            Diff (I) := D2;
+            B := B1 + B2;
+         end;
+      end loop;
+
+      --  B = 0 means Raw >= n -> select Diff; B = 1 means Raw < n -> keep Raw
+      Mask := 0 - (1 - B);
+      for I in 0 .. 5 loop
+         Raw (I) := (Mask and Diff (I)) or ((not Mask) and Raw (I));
+      end loop;
+
+      Dst := FS.To_Montgomery (Raw);
+
+      pragma Warnings (GNATprove, Off, "statement has no effect");
+      pragma Warnings (GNATprove, Off, "unused assignment");
+      pragma Warnings (GNATprove, Off, "*is set by*");
+      SPARKNaCl.Sanitize (LE);
+      Sanitize_Scalar (Raw);
+      Sanitize_Scalar (Diff);
+      pragma Warnings (GNATprove, On, "*is set by*");
+      pragma Warnings (GNATprove, On, "unused assignment");
+      pragma Warnings (GNATprove, On, "statement has no effect");
+   end Bytes_To_Scalar_Mont;
+
+   procedure Scalar_Mont_To_Bytes
+     (Dst : out Byte_Seq;
+      Src : in  Scalar_FE)
+   with Pre => Dst'Length = 48
+   is
+      Raw : constant Scalar_FE := FS.From_Montgomery (Src);
+      LE  : Byte_Seq (0 .. 47);
+   begin
+      Dst := (others => 0);
+      FS.To_Bytes (LE, Raw);
+      for I in I32 range 0 .. 47 loop
+         Dst (Dst'First + I) := LE (47 - I);
+      end loop;
+   end Scalar_Mont_To_Bytes;
+
+   ---------------------------------------------------------------
+   --  Constant-time modular inversion mod n: D := A^(n - 2) mod n
+   --
+   --  n - 2 has 192 leading 1-bits followed by 24 public bytes (48 nibbles).
+   --  Top 192 ones: addition chain (191S + 7M).
+   --  Bottom 192 bits: 4-bit fixed window over public nibbles of n - 2
+   --  (192S + 48M + 14M precomp). Zero branches or secret-indexed reads.
+   ---------------------------------------------------------------
+
+   NM2_Low24 : constant Byte_Seq (0 .. 23) :=
+     (16#C7#, 16#63#, 16#4D#, 16#81#, 16#F4#, 16#37#, 16#2D#, 16#DF#,
+      16#58#, 16#1A#, 16#0D#, 16#B2#, 16#48#, 16#B0#, 16#A7#, 16#7A#,
+      16#EC#, 16#EC#, 16#19#, 16#6A#, 16#CC#, 16#C5#, 16#29#, 16#71#);
+
+   procedure Scalar_Square_N (X : in out Scalar_FE; Count : Positive) is
+   begin
+      for I in 1 .. Count loop
+         X := FS.Sqr (X);
+      end loop;
+   end Scalar_Square_N;
+
+   procedure Inv_Mod_N (D : out Scalar_FE; A : in Scalar_FE) is
+      type Pow_Table is array (Natural range 0 .. 15) of Scalar_FE;
+      T : Pow_Table := (others => FS.FE_Zero);
+      X2, X3, X6, X12, X24, X48, X96, Acc : Scalar_FE;
+   begin
+      --  Precompute A^0 .. A^15 in Montgomery form
+      T (0) := FS.FE_One;
+      T (1) := A;
+      for I in 2 .. 15 loop
+         T (I) := FS.Mul (T (I - 1), A);
+      end loop;
+
+      --  Top 192 bits of n - 2 are all 1s: A^(2^192 - 1)
+      X2 := FS.Mul (FS.Sqr (A), A);
+      X3 := FS.Mul (FS.Sqr (X2), A);
+
+      X6 := X3;
+      Scalar_Square_N (X6, 3);
+      X6 := FS.Mul (X6, X3);
+
+      X12 := X6;
+      Scalar_Square_N (X12, 6);
+      X12 := FS.Mul (X12, X6);
+
+      X24 := X12;
+      Scalar_Square_N (X24, 12);
+      X24 := FS.Mul (X24, X12);
+
+      X48 := X24;
+      Scalar_Square_N (X48, 24);
+      X48 := FS.Mul (X48, X24);
+
+      X96 := X48;
+      Scalar_Square_N (X96, 48);
+      X96 := FS.Mul (X96, X48);
+
+      Acc := X96;
+      Scalar_Square_N (Acc, 96);
+      Acc := FS.Mul (Acc, X96);
+
+      --  Bottom 192 bits: public nibbles from NM2_Low24
+      for I in NM2_Low24'Range loop
+         declare
+            Hi : constant Natural := Natural (Shift_Right (NM2_Low24 (I), 4));
+            Lo : constant Natural := Natural (NM2_Low24 (I) and 16#0F#);
+         begin
+            Scalar_Square_N (Acc, 4);
+            Acc := FS.Mul (Acc, T (Hi));
+            Scalar_Square_N (Acc, 4);
+            Acc := FS.Mul (Acc, T (Lo));
+         end;
+      end loop;
+
+      D := Acc;
+
       pragma Warnings (GNATprove, Off, "statement has no effect");
       pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize (Result);
+      for I in T'Range loop
+         Sanitize_Scalar (T (I));
+      end loop;
+      Sanitize_Scalar (X2);
+      Sanitize_Scalar (X3);
+      Sanitize_Scalar (X6);
+      Sanitize_Scalar (X12);
+      Sanitize_Scalar (X24);
+      Sanitize_Scalar (X48);
+      Sanitize_Scalar (X96);
+      Sanitize_Scalar (Acc);
       pragma Warnings (GNATprove, On, "*is set by*");
       pragma Warnings (GNATprove, On, "statement has no effect");
    end Inv_Mod_N;
 
-   function Is_Zero_384 (A : Big_Nat) return Boolean is
-      R : Word := 0;
-   begin
-      for I in 0 .. W384 - 1 loop
-         R := R or A.W (I);
-      end loop;
-      return R = 0;
-   end Is_Zero_384;
-
-   function In_Range (V : Big_Nat) return Boolean
-   with Pre => N.Len = W384
-   is
-      T      : Big_Nat := V;
-      Trial  : Arith_Result;
-   begin
-      if Is_Zero_384 (V) then
-         return False;
-      end if;
-      T.Len := N.Len;
-      Trial := CT_Sub (T, N, 0);
-      return Trial.Carry = 1;  --  borrow = 1 means V < N
-   end In_Range;
-
-   ----------------------------------------------------------------------------
+   ---------------------------------------------------------------
    --  ECDSA Verify
-   ----------------------------------------------------------------------------
+   ---------------------------------------------------------------
 
    function Verify
      (Hash : in Bytes_48;
@@ -69,114 +208,44 @@ is
       R    : in Byte_Seq;
       S    : in Byte_Seq) return Boolean
    is
-      R_Int, S_Int, H_Int : Big_Nat;
-      W, U1, U2 : Big_Nat;
-      G_Pt, Q_Pt : Jacobian;
-      T1, T2 : Big_Nat;
-      RX_Bytes : Byte_Seq (0 .. 47);
-      RX_Int : Big_Nat;
-      One : Big_Nat;
-      --  Public-key validity (SEC 1 3.2.2.1) and "sum is not infinity",
-      --  as an all-ones/all-zeros mask folded into the verdict at the end
-      --  so an invalid Q takes the same path as a valid one.
-      Valid : Word;
+      R_Mont, S_Mont, H_Mont : Scalar_FE;
+      W_Mont, U1_Mont, U2_Mont : Scalar_FE;
+      U1_Bytes, U2_Bytes     : Byte_Seq (0 .. 47);
+      RX_Bytes               : Byte_Seq (0 .. 47);
+      RX_Mont, Diff_Mont     : Scalar_FE;
+      Valid_Mask             : Unsigned_64;
+      NZ                     : Unsigned_64;
    begin
-      --  Decode r, s and check they're in [1, n-1]
-      Decode (R_Int, R);
-      Decode (S_Int, S);
-      R_Int.Len := N.Len;
-      S_Int.Len := N.Len;
-      if not In_Range (R_Int) or not In_Range (S_Int) then
+      if not Scalar_In_Range (R) or else not Scalar_In_Range (S) then
          return False;
       end if;
 
-      --  Decode hash
-      Decode (H_Int, Byte_Seq (Hash));
-      H_Int.Len := N.Len;
+      Bytes_To_Scalar_Mont (R_Mont, R);
+      Bytes_To_Scalar_Mont (S_Mont, S);
+      Bytes_To_Scalar_Mont (H_Mont, Byte_Seq (Hash));
 
-      --  w = s^(-1) mod n
-      Inv_Mod_N (W, S_Int);
+      --  w = s^(-1) mod n, u1 = hash * w mod n, u2 = r * w mod n
+      Inv_Mod_N (W_Mont, S_Mont);
+      U1_Mont := FS.Mul (H_Mont, W_Mont);
+      U2_Mont := FS.Mul (R_Mont, W_Mont);
 
-      --  u1 = hash * w mod n
-      T1 := H_Int;
-      To_Monty (T1, N, N_M0I);
-      T2 := W;
-      To_Monty (T2, N, N_M0I);
-      Mul_Mod_N (U1, T1, T2);
-      --  Convert U1 from Montgomery to normal: multiply by 1
-      Zero (One, N.Len);
-      One.W (0) := 1;
-      Mul_Mod_N (T1, U1, One);
-      U1 := T1;
+      Scalar_Mont_To_Bytes (U1_Bytes, U1_Mont);
+      Scalar_Mont_To_Bytes (U2_Bytes, U2_Mont);
 
-      --  u2 = r * w mod n
-      T1 := R_Int;
-      To_Monty (T1, N, N_M0I);
-      T2 := W;
-      To_Monty (T2, N, N_M0I);
-      Mul_Mod_N (U2, T1, T2);
-      Mul_Mod_N (T1, U2, One);
-      U2 := T1;
+      --  Branchless w.r.t. (Qx, Qy): fold public-key & not-infinity validity
+      --  into the final verdict without early return.
+      Point.P384_Muladd_Verify (RX_Bytes, Valid_Mask, Qx, Qy, U1_Bytes, U2_Bytes);
 
-      --  Compute u1*G + u2*Q
-      declare
-         U1_Bytes, U2_Bytes : Byte_Seq (0 .. 47);
-      begin
-         Encode (U1_Bytes, U1);
-         Encode (U2_Bytes, U2);
-
-         Make_Generator (G_Pt);
-         Valid := SPARKTLSCrypto.P384.Point.P384_Public_Key_Valid_Mask (Qx, Qy);
-         Make_Point (Q_Pt, Qx, Qy);
-
-         Scalar_Mul (G_Pt, U1_Bytes);
-         Scalar_Mul (Q_Pt, U2_Bytes);
-         Point_Add (G_Pt, Q_Pt);
-
-         --  u1*G + u2*Q = O has no x-coordinate: To_Affine would turn
-         --  FE_Inv (0) = 0 into x = 0. Reject through the mask.
-         Valid := Valid and (not FE_Zero_Mask (G_Pt.Z));
-
-         To_Affine (G_Pt);
-      end;
-
-      --  Get x-coordinate back to normal form
-      FE_From_Monty (T1, G_Pt.X);
-
-      --  Encode x, decode, reduce mod n, compare with r
-      Encode (RX_Bytes, T1);
-      Decode (RX_Int, RX_Bytes);
-      RX_Int.Len := N.Len;
-
-      --  Reduce mod n: if RX >= N, subtract N. Selected per word rather
-      --  than branched: RX derives from Q, and the verdict's timing must
-      --  not depend on the inputs.
-      declare
-         Trial : constant Arith_Result := CT_Sub (RX_Int, N, 1);
-         Take  : constant Word := CT_Eq (Trial.Carry, 0);  --  no borrow: RX >= N
-      begin
-         for I in 0 .. W384 - 1 loop
-            RX_Int.W (I) := CT_Mux (Take, Trial.Value.W (I), RX_Int.W (I));
-         end loop;
-      end;
-
-      --  Compare RX with R
-      declare
-         Diff : Word := 0;
-      begin
-         for I in 0 .. W384 - 1 loop
-            Diff := Diff or (RX_Int.W (I) xor R_Int.W (I));
-         end loop;
-         --  Fold the validity mask in: all-ones leaves Diff alone,
-         --  all-zeros forces a mismatch.
-         Diff := Diff or (not Valid);
-         return Diff = 0;
-      end;
+      --  Compare (RX mod n) with R in Montgomery domain
+      Bytes_To_Scalar_Mont (RX_Mont, RX_Bytes);
+      Diff_Mont := FS.Sub (RX_Mont, R_Mont);
+      FS.Nonzero (NZ, Diff_Mont);
+      return (NZ or (not Valid_Mask)) = 0;
    end Verify;
 
-   ----------------------------------------------------------------------------
+   ---------------------------------------------------------------
    --  ECDSA Sign
-   ----------------------------------------------------------------------------
+   ---------------------------------------------------------------
 
    procedure Sign
      (Hash  : in     Bytes_48;
@@ -189,123 +258,59 @@ is
    is
       --  PRECONDITION (caller's responsibility): K is in [1, n-1].
       --  Use SPARKTLSCrypto.RFC6979.Derive_K_P384 to obtain a valid K.
-      --  See sparktlscrypto-p256-ecdsa.adb's Sign for the full
-      --  rationale — same change applies here. The In_Range branch
-      --  that used to live here was a non-constant-time early-return
-      --  flagged by ctgrind/dudect.
-      K_Int, D_Int, H_Int : Big_Nat;
-      R_Int, S_Int        : Big_Nat;
-      RD, Sum, K_Inv      : Big_Nat;
-      T1, T2              : Big_Nat;
-      One                 : Big_Nat;
-      G_Pt                : Jacobian;
-      RX_Bytes            : Byte_Seq (0 .. 47);
-      RY_Bytes            : Byte_Seq (0 .. 47);
-      --  Variables so that they can be scrubbed: both hold r*d + h.
-      Add_Res             : Arith_Result;
-      Sub_Res             : Arith_Result;
+      PK_Nonce : Byte_Seq (0 .. 96);
+      K_Mont, D_Mont, H_Mont : Scalar_FE := FS.FE_Zero;
+      R_Mont, RD_Mont, Sum_Mont, K_Inv, S_Mont : Scalar_FE := FS.FE_Zero;
+      R_NZ, S_NZ : Unsigned_64;
+      R_Mask, S_Mask, Good_Mask : Unsigned_64;
+      Good_Byte : Byte;
    begin
       R_Out := (others => 0);
       S_Out := (others => 0);
       OK := False;
 
-      Decode (K_Int, K);
-      Decode (D_Int, D);
-      Decode (H_Int, Byte_Seq (Hash));
-      K_Int.Len := N.Len;
-      D_Int.Len := N.Len;
-      H_Int.Len := N.Len;
+      --  Blinded scalar + randomised coordinates via fixed-base table
+      Point.P384_Mulgen_Blinded (PK_Nonce, K, Blind);
 
-      --  Blinded scalar and randomised coordinates for the nonce multiply
-      Make_Generator (G_Pt);
-      Point.Scalar_Mul_Blinded (G_Pt, K, Blind);
-      To_Affine (G_Pt);
+      --  Verify nonce point lies on P-384 (guards against table/compute faults)
+      if Point.P384_Public_Key_Valid_Mask (PK_Nonce (1 .. 48), PK_Nonce (49 .. 96)) /= 0 then
+         Bytes_To_Scalar_Mont (R_Mont, PK_Nonce (1 .. 48));
+         Bytes_To_Scalar_Mont (D_Mont, D);
+         Bytes_To_Scalar_Mont (H_Mont, Byte_Seq (Hash));
+         Bytes_To_Scalar_Mont (K_Mont, K);
 
-      FE_From_Monty (T1, G_Pt.X);
-      Encode (RX_Bytes, T1);
-      FE_From_Monty (T2, G_Pt.Y);
-      Encode (RY_Bytes, T2);
+         --  s = k^(-1) * (h + r * d) mod n
+         RD_Mont  := FS.Mul (R_Mont, D_Mont);
+         Sum_Mont := FS.Add (RD_Mont, H_Mont);
+         Inv_Mod_N (K_Inv, K_Mont);
+         S_Mont   := FS.Mul (K_Inv, Sum_Mont);
 
-      --  The nonce point must satisfy the curve equation; a corrupted
-      --  table entry or a computation fault otherwise becomes a wrong
-      --  signature. Same check as the P-256 signer.
-      if Point.P384_Public_Key_Valid_Mask (RX_Bytes, RY_Bytes) /= 0 then
-         Decode (R_Int, RX_Bytes);
-         R_Int.Len := N.Len;
+         --  FIPS 186-5 6.4.1 / RFC 6979 3.2(h)(3): reject r = 0 or s = 0
+         --  branchlessly (masking outputs to 0 and setting OK := False).
+         FS.Nonzero (R_NZ, R_Mont);
+         FS.Nonzero (S_NZ, S_Mont);
+         R_Mask    := 0 - Shift_Right (R_NZ or (0 - R_NZ), 63);
+         S_Mask    := 0 - Shift_Right (S_NZ or (0 - S_NZ), 63);
+         Good_Mask := R_Mask and S_Mask;
+         Good_Byte := Byte (Good_Mask and 16#FF#);
 
-         declare
-            Trial : constant Arith_Result := CT_Sub (R_Int, N, 1);
-            --  Use Trial.Value when R_Int >= N (Trial.Carry = 0). Done
-            --  via CT_Mux to avoid a secret-dependent branch.
-            Ctl   : constant Word := CT_Not (Trial.Carry);
-         begin
-            for I in 0 .. R_Int.Len - 1 loop
-               R_Int.W (I) := CT_Mux (Ctl, Trial.Value.W (I), R_Int.W (I));
-            end loop;
-         end;
-
-         Zero (One, N.Len);
-         One.W (0) := 1;
-
-         T1 := R_Int;
-         To_Monty (T1, N, N_M0I);
-         T2 := D_Int;
-         To_Monty (T2, N, N_M0I);
-         Mul_Mod_N (RD, T1, T2);
-         Mul_Mod_N (T1, RD, One);
-         RD := T1;
-
-         declare
-            Ctl : Word;
-         begin
-            Add_Res := CT_Add (RD, H_Int, 1);
-            Sum := Add_Res.Value;
-            Sum.Len := N.Len;
-            --  Reduce: use Sub_Res.Value when (carry from add) OR
-            --  (Sum >= N, i.e. Sub_Res.Carry = 0). CT_Mux'd, branchless.
-            Sub_Res := CT_Sub (Sum, N, 1);
-            Ctl := CT_Neq (Add_Res.Carry, 0)
-                   or CT_Eq (Sub_Res.Carry, 0);
-            for I in 0 .. Sum.Len - 1 loop
-               Sum.W (I) := CT_Mux (Ctl, Sub_Res.Value.W (I), Sum.W (I));
-            end loop;
-         end;
-
-         Inv_Mod_N (K_Inv, K_Int);
-
-         T1 := K_Inv;
-         To_Monty (T1, N, N_M0I);
-         T2 := Sum;
-         To_Monty (T2, N, N_M0I);
-         Mul_Mod_N (S_Int, T1, T2);
-         Mul_Mod_N (T1, S_Int, One);
-         S_Int := T1;
-
-         Encode (R_Out, R_Int);
-         Encode (S_Out, S_Int);
-         OK := True;
+         Scalar_Mont_To_Bytes (R_Out, R_Mont);
+         Scalar_Mont_To_Bytes (S_Out, S_Mont);
+         for I in R_Out'Range loop
+            R_Out (I) := R_Out (I) and Good_Byte;
+            S_Out (I) := S_Out (I) and Good_Byte;
+         end loop;
+         OK := Good_Mask /= 0;
       end if;
 
-      --  Scrub, on both paths: the nonce, the key, the inverse nonce, r*d
-      --  and r*d + h in every form they took, and the projective point
-      --  [k]G (its Z coordinate is a function of k). r, s, the hash and
-      --  the constant one are public.
       pragma Warnings (GNATprove, Off, "statement has no effect");
       pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize (K_Int);
-      Sanitize (D_Int);
-      Sanitize (K_Inv);
-      Sanitize (RD);
-      Sanitize (Sum);
-      Sanitize (T1);
-      Sanitize (T2);
-      Sanitize (Add_Res.Value);
-      Sanitize (Sub_Res.Value);
-      Sanitize_Word (Add_Res.Carry);
-      Sanitize_Word (Sub_Res.Carry);
-      Sanitize (G_Pt.X);
-      Sanitize (G_Pt.Y);
-      Sanitize (G_Pt.Z);
+      SPARKNaCl.Sanitize (PK_Nonce);
+      Sanitize_Scalar (K_Mont);
+      Sanitize_Scalar (D_Mont);
+      Sanitize_Scalar (K_Inv);
+      Sanitize_Scalar (RD_Mont);
+      Sanitize_Scalar (Sum_Mont);
       pragma Warnings (GNATprove, On, "*is set by*");
       pragma Warnings (GNATprove, On, "statement has no effect");
    end Sign;
@@ -315,16 +320,11 @@ is
       Qx :    out Byte_Seq;
       Qy :    out Byte_Seq)
    is
-      G_Pt : Jacobian;
-      T1   : Big_Nat;
+      PK : Byte_Seq (0 .. 96);
    begin
-      Make_Generator (G_Pt);
-      Scalar_Mul (G_Pt, D);
-      To_Affine (G_Pt);
-      FE_From_Monty (T1, G_Pt.X);
-      Encode (Qx, T1);
-      FE_From_Monty (T1, G_Pt.Y);
-      Encode (Qy, T1);
+      Point.P384_Mulgen (PK, D);
+      Qx := PK (1 .. 48);
+      Qy := PK (49 .. 96);
    end Public_Key;
 
 end SPARKTLSCrypto.P384.ECDSA;

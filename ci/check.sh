@@ -9,6 +9,8 @@ export NO_COLOR=1
 
 ci/versions.sh
 python3 tools/generate_gcm_kernels.py --check
+ci/check-fiat-port.sh
+python3 tools/gen_p384_fixed_base.py --check
 ci/build.sh
 ci/smoke.sh
 ci/prepared.sh

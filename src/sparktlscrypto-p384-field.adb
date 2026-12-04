@@ -1,405 +1,461 @@
---  SPARKTLS P-384 Field Arithmetic (body)
+--  SPARKTLS P-384 Field & Point Primitives (body)
 --
---  Montgomery-based arithmetic mod p384 using SPARK-proven BigNat.
---  Shared by P384.ECDSA and P384.Point.
+--  All field arithmetic delegates to SPARKTLSCrypto.Fiat_P384 (Coq-verified
+--  6x64-bit Montgomery). Point doubling, addition, mixed addition, and
+--  inversion mirror SPARKTLSCrypto.P256.Point in pure SPARK.
 
-with Interfaces; use Interfaces;
---  no RSA import needed, BigNat is via the spec
+with SPARKTLSCrypto.P384.Fixed_Base;
 
 package body SPARKTLSCrypto.P384.Field with
    SPARK_Mode => On
 is
-   ----------------------------------------------------------------------------
-   --  Field arithmetic
-   ----------------------------------------------------------------------------
+   ---------------------------------------------------------------
+   --  Constant-time helpers
+   ---------------------------------------------------------------
 
-   procedure FE_Add (D : out Big_Nat; A, B : Big_Nat) is
-      Tmp   : Arith_Result;
-      Trial : Arith_Result;
-      Final : Arith_Result;
+   function CT_NEQ (A, B : U32) return U32 is
+      Q : constant U32 := A xor B;
    begin
-      Tmp   := CT_Add (A, B, 1);
-      Trial := CT_Sub (Tmp.Value, P, 0);
-      Final := CT_Sub (Tmp.Value, P,
-                        CT_Neq (Tmp.Carry, 0) or CT_Not (Trial.Carry));
-      D := Final.Value;
-   end FE_Add;
+      return Shift_Right ((Q or (0 - Q)), 31);
+   end CT_NEQ;
 
-   procedure FE_Sub (D : out Big_Nat; A, B : Big_Nat) is
-      R1 : Arith_Result;
-      R2 : Arith_Result;
+   function CT_EQ (A, B : U32) return U32 is
    begin
-      R1 := CT_Sub (A, B, 1);
-      R2 := CT_Add (R1.Value, P, R1.Carry);
-      D := R2.Value;
-   end FE_Sub;
+      return 1 - CT_NEQ (A, B);
+   end CT_EQ;
 
-   procedure FE_Mul (D : out Big_Nat; A, B : Big_Nat) is
+   procedure CT_Copy
+     (Ctl : in     U32;
+      Dst : in out P384_FE;
+      Src : in     P384_FE)
+   is
+      M : constant Unsigned_64 := -(Unsigned_64 (Ctl) and 1);
    begin
-      Monty_Mul (D, A, B, P, P_M0I);
-   end FE_Mul;
-
-   procedure FE_Sqr (D : out Big_Nat; A : Big_Nat) is
-   begin
-      Monty_Mul (D, A, A, P, P_M0I);
-   end FE_Sqr;
-
-   procedure FE_To_Monty (X : in out Big_Nat) is
-   begin
-      To_Monty (X, P, P_M0I);
-   end FE_To_Monty;
-
-   procedure FE_From_Monty (D : out Big_Nat; A : Big_Nat) is
-      One : Big_Nat;
-   begin
-      Zero (One, W384);
-      One.W (0) := 1;
-      Monty_Mul (D, A, One, P, P_M0I);
-   end FE_From_Monty;
-
-   procedure FE_Inv (D : out Big_Nat; A : Big_Nat) is
-      PM2    : Byte_Seq (0 .. 47) := P384_P;
-      Tmp    : Big_Nat;
-      Result : Big_Nat;
-   begin
-      PM2 (47) := PM2 (47) - 2;
-      FE_From_Monty (Tmp, A);
-      Modpow (Result, Tmp, PM2, P, P_M0I);
-      Tmp := Result;
-      FE_To_Monty (Tmp);
-      D := Tmp;
-   end FE_Inv;
-
-   function FE_Is_Zero (A : Big_Nat) return Boolean is
-      R : Word := 0;
-   begin
-      for I in 0 .. W384 - 1 loop
-         R := R or A.W (I);
+      for I in 0 .. 5 loop
+         Dst (I) := Dst (I) xor (M and (Dst (I) xor Src (I)));
       end loop;
-      return R = 0;
+   end CT_Copy;
+
+   procedure CT_Copy_Point
+     (Ctl : in     U32;
+      Dst : in out Jacobian;
+      Src : in     Jacobian)
+   is
+   begin
+      CT_Copy (Ctl, Dst.X, Src.X);
+      CT_Copy (Ctl, Dst.Y, Src.Y);
+      CT_Copy (Ctl, Dst.Z, Src.Z);
+   end CT_Copy_Point;
+
+   procedure Sanitize_FE (X : out P384_FE) is
+   begin
+      X := (others => 0);
+      pragma Inspection_Point (X);
+   end Sanitize_FE;
+
+   procedure Sanitize_Jacobian (Q : out Jacobian) is
+   begin
+      Sanitize_FE (Q.X);
+      Sanitize_FE (Q.Y);
+      Sanitize_FE (Q.Z);
+   end Sanitize_Jacobian;
+
+   ---------------------------------------------------------------
+   --  Field arithmetic (delegated to Fiat_P384)
+   ---------------------------------------------------------------
+
+   function Add_F384 (A, B : P384_FE) return P384_FE is
+     (SPARKTLSCrypto.Fiat_P384.Add (A, B));
+
+   function Sub_F384 (A, B : P384_FE) return P384_FE is
+     (SPARKTLSCrypto.Fiat_P384.Sub (A, B));
+
+   function Mul_F384 (A, B : P384_FE) return P384_FE is
+     (SPARKTLSCrypto.Fiat_P384.Mul (A, B));
+
+   function Square_F384 (A : P384_FE) return P384_FE is
+     (SPARKTLSCrypto.Fiat_P384.Sqr (A));
+
+   function Opp_F384 (A : P384_FE) return P384_FE is
+     (SPARKTLSCrypto.Fiat_P384.Opp (A));
+
+   function FE_Is_Zero (A : P384_FE) return Boolean is
+      T : Unsigned_64;
+   begin
+      SPARKTLSCrypto.Fiat_P384.Nonzero (T, A);
+      return T = 0;
    end FE_Is_Zero;
 
-   ----------------------------------------------------------------------------
-   --  Point operations
-   ----------------------------------------------------------------------------
-
-   procedure Point_Double (Q : in out Jacobian) is
-      Delta_V, Gamma, Beta, Alpha, T1, T2, Tmp : Big_Nat;
+   function FE_Zero_Mask (A : P384_FE) return Unsigned_64 is
+      T : Unsigned_64;
    begin
-      FE_Sqr (Delta_V, Q.Z);
-      FE_Sqr (Gamma, Q.Y);
-      FE_Mul (Beta, Q.X, Gamma);
-      FE_Sub (T1, Q.X, Delta_V);
-      FE_Add (T2, Q.X, Delta_V);
-      FE_Mul (Alpha, T1, T2);
-      FE_Add (T1, Alpha, Alpha);
-      FE_Add (Tmp, T1, Alpha); Alpha := Tmp;
-      --  Q.X = Alpha^2 - 8*Beta
-      FE_Sqr (Tmp, Alpha);
-      Q.X := Tmp;
-      FE_Add (T1, Beta, Beta);
-      FE_Add (Tmp, T1, T1); T1 := Tmp;
-      FE_Add (T2, T1, T1);
-      FE_Sub (Tmp, Q.X, T2);
-      Q.X := Tmp;
-      --  Q.Z = (Y + Z)^2 - Gamma - Delta
-      FE_Add (T2, Q.Y, Q.Z);
-      FE_Sqr (Tmp, T2);
-      Q.Z := Tmp;
-      FE_Sub (Tmp, Q.Z, Gamma);
-      Q.Z := Tmp;
-      FE_Sub (Tmp, Q.Z, Delta_V);
-      Q.Z := Tmp;
-      --  Q.Y = Alpha*(4*Beta - X) - 8*Gamma^2
-      FE_Sub (T2, T1, Q.X);
-      FE_Mul (Tmp, Alpha, T2);
-      Q.Y := Tmp;
-      FE_Sqr (T1, Gamma);
-      FE_Add (T2, T1, T1);
-      FE_Add (Tmp, T2, T2); T2 := Tmp;
-      FE_Add (Tmp, T2, T2); T2 := Tmp;
-      FE_Sub (Tmp, Q.Y, T2);
-      Q.Y := Tmp;
-   end Point_Double;
-
-   --  Constant-time conditional select for one field element.
-   --  Returns A if Mask = 0xFF..F, B if Mask = 0x00..0. Branch-free.
-   procedure CT_Select_FE
-     (Dst : out Big_Nat; Mask : Word; A, B : Big_Nat);
-
-   procedure CT_Select_FE
-     (Dst : out Big_Nat; Mask : Word; A, B : Big_Nat) is
-   begin
-      --  Initialize all of Dst.W up front so SPARK can see the OUT
-      --  parameter is fully assigned. The two split loops (CT-blend
-      --  for [0..A.Len-1], then zeros for [A.Len..Max_Words-1]) that
-      --  used to be here covered the full range too, but flow
-      --  analysis couldn't see the union — this single up-front zero
-      --  is simpler and equally correct.
-      Dst.W := (others => 0);
-      Dst.Len := A.Len;
-      for I in 0 .. A.Len - 1 loop
-         Dst.W (I) := (Mask and A.W (I)) or ((not Mask) and B.W (I));
-      end loop;
-   end CT_Select_FE;
-
-   --  Constant-time "is this field element zero?" returning a mask:
-   --    0xFF..F if all words are zero
-   --    0x00..0 otherwise
-   --  Uses OR-reduction; no branch on the data.
-
-   function FE_Zero_Mask (V : Big_Nat) return Word is
-      R : Word := 0;
-   begin
-      for I in 0 .. V.Len - 1 loop
-         R := R or V.W (I);
-      end loop;
-      return -Word (Boolean'Pos (R = 0));
+      SPARKTLSCrypto.Fiat_P384.Nonzero (T, A);
+      --  Fold T /= 0 into bit 63 of (T or -T), shift to 0/1, then negate:
+      --  T = 0 -> NZ = 0 -> Mask = 16#FFFF_FFFF_FFFF_FFFF#
+      --  T /= 0 -> NZ = 1 -> Mask = 0
+      declare
+         NZ : constant Unsigned_64 := Shift_Right (T or (0 - T), 63);
+      begin
+         return 0 - (1 - NZ);
+      end;
    end FE_Zero_Mask;
 
-   --  Constant-time Point_Add. Always runs the full Jacobian
-   --  addition formula, then uses bit-mask selection to handle the
-   --  special cases:
-   --   - P1 = O                  → result = P2
-   --   - P2 = O                  → result = P1
-   --   - P1 = -P2 (H=0, R!=0)    → result = O (point at infinity)
-   --   - P1 =  P2 (H=0, R==0)    → result = 2*P1 (point doubling)
-   --   - otherwise               → regular Jacobian add
+   ---------------------------------------------------------------
+   --  Byte conversion: big-endian 48 bytes <-> Montgomery FE
+   ---------------------------------------------------------------
 
-   procedure Point_Add (P1 : in out Jacobian; P2 : Jacobian) is
-      Z1SQ, Z2SQ, U1, U2, S1, S2, H, I_V, J, R_V, V, T1, Tmp : Big_Nat;
-      Reg_X, Reg_Y, Reg_Z : Big_Nat;
-      Dbl                 : Jacobian;
-      Zero_FE             : Big_Nat;
-      M_P1_O, M_P2_O      : Word;
-      M_H_Zero, M_R_Zero  : Word;
-      M_Dbl, M_Inf        : Word;
+   procedure Bytes_To_FE
+     (Dst : out P384_FE;
+      Src : in  Byte_Seq)
+   is
+      LE        : Byte_Seq (0 .. 47);
+      Raw       : P384_FE;
+      Diff      : P384_FE;
+      B         : Unsigned_64 := 0;
+      Mask      : Unsigned_64;
    begin
-      M_P1_O := FE_Zero_Mask (P1.Z);
-      M_P2_O := FE_Zero_Mask (P2.Z);
+      for I in I32 range 0 .. 47 loop
+         LE (I) := Src (Src'First + 47 - I);
+      end loop;
+      Raw := SPARKTLSCrypto.Fiat_P384.From_Bytes (LE);
 
-      --  Run the regular addition formula unconditionally. If
-      --  either Z is zero, the resulting Reg_* values are garbage
-      --  and will be discarded by the CT-select below.
-      FE_Sqr (Z1SQ, P1.Z);
-      FE_Sqr (Z2SQ, P2.Z);
-      FE_Mul (U1, P1.X, Z2SQ);
-      FE_Mul (U2, P2.X, Z1SQ);
-      FE_Mul (T1, P2.Z, Z2SQ);
-      FE_Mul (S1, P1.Y, T1);
-      FE_Mul (T1, P1.Z, Z1SQ);
-      FE_Mul (S2, P2.Y, T1);
+      --  Branchless single-subtraction mod p (2^384 < 2p) so Fiat_P384's
+      --  strict < p precondition holds for every 48-byte input.
+      for I in 0 .. 5 loop
+         declare
+            D1 : constant Unsigned_64 := Raw (I) - SPARKTLSCrypto.Fiat_P384.P384_Prime (I);
+            B1 : constant Unsigned_64 := Boolean'Pos (Raw (I) < SPARKTLSCrypto.Fiat_P384.P384_Prime (I));
+            D2 : constant Unsigned_64 := D1 - B;
+            B2 : constant Unsigned_64 := Boolean'Pos (D1 < B);
+         begin
+            Diff (I) := D2;
+            B := B1 + B2;
+         end;
+      end loop;
+      Mask := 0 - (1 - B);
+      for I in 0 .. 5 loop
+         Raw (I) := (Mask and Diff (I)) or ((not Mask) and Raw (I));
+      end loop;
 
-      FE_Sub (H, U2, U1);
-      FE_Sub (R_V, S2, S1);
+      Dst := SPARKTLSCrypto.Fiat_P384.To_Montgomery (Raw);
 
-      --  Save zero-detection of the un-doubled H and R BEFORE we
-      --  scale them into I_V / 2*R_V below (the scaling preserves
-      --  zero-ness modulo p but doing it here is cheaper and
-      --  clearer).
-      M_H_Zero := FE_Zero_Mask (H);
-      M_R_Zero := FE_Zero_Mask (R_V);
+      pragma Warnings (GNATprove, Off, "statement has no effect");
+      pragma Warnings (GNATprove, Off, "*is set by*");
+      SPARKNaCl.Sanitize (LE);
+      Sanitize_FE (Raw);
+      Sanitize_FE (Diff);
+      pragma Warnings (GNATprove, On, "*is set by*");
+      pragma Warnings (GNATprove, On, "statement has no effect");
+   end Bytes_To_FE;
 
-      FE_Add (I_V, H, H);
-      FE_Sqr (Tmp, I_V);
-      I_V := Tmp;
-      FE_Mul (J, H, I_V);
-      FE_Mul (V, U1, I_V);
-      FE_Add (Tmp, R_V, R_V); R_V := Tmp;
-      --  Reg_X = R_V^2 - J - 2*V
-      FE_Sqr (Tmp, R_V);
-      Reg_X := Tmp;
-      FE_Sub (Tmp, Reg_X, J);
-      Reg_X := Tmp;
-      FE_Sub (Tmp, Reg_X, V);
-      Reg_X := Tmp;
-      FE_Sub (Tmp, Reg_X, V);
-      Reg_X := Tmp;
-      --  Reg_Y = R_V*(V - Reg_X) - 2*S1*J
-      FE_Sub (T1, V, Reg_X);
-      FE_Mul (Tmp, R_V, T1);
-      Reg_Y := Tmp;
-      FE_Mul (T1, S1, J);
-      FE_Add (Tmp, T1, T1); T1 := Tmp;
-      FE_Sub (Tmp, Reg_Y, T1);
-      Reg_Y := Tmp;
-      --  Reg_Z = ((Z1 + Z2)^2 - Z1SQ - Z2SQ) * H
-      FE_Add (T1, P1.Z, P2.Z);
-      FE_Sqr (Tmp, T1);
-      T1 := Tmp;
-      FE_Sub (Tmp, T1, Z1SQ); T1 := Tmp;
-      FE_Sub (Tmp, T1, Z2SQ); T1 := Tmp;
-      FE_Mul (Reg_Z, T1, H);
+   procedure FE_To_Bytes
+     (Dst : out Byte_Seq;
+      Src : in  P384_FE)
+   is
+      Non_Monty : P384_FE;
+      LE        : Byte_Seq (0 .. 47);
+   begin
+      Non_Monty := SPARKTLSCrypto.Fiat_P384.From_Montgomery (Src);
+      SPARKTLSCrypto.Fiat_P384.To_Bytes (LE, Non_Monty);
+      for I in I32 range 0 .. 47 loop
+         pragma Loop_Invariant
+           (for all K in I32 range 0 .. I - 1 =>
+              Dst (Dst'First + K)'Initialized);
+         Dst (Dst'First + I) := LE (47 - I);
+      end loop;
 
-      --  Run point doubling of P1 unconditionally so the CT-select
-      --  below has a Dbl_* slot to pick from on the H=0, R=0 case.
-      Dbl := P1;
-      Point_Double (Dbl);
+      pragma Warnings (GNATprove, Off, "statement has no effect");
+      pragma Warnings (GNATprove, Off, "*is set by*");
+      Sanitize_FE (Non_Monty);
+      SPARKNaCl.Sanitize (LE);
+      pragma Warnings (GNATprove, On, "*is set by*");
+      pragma Warnings (GNATprove, On, "statement has no effect");
+   end FE_To_Bytes;
 
-      --  Encode the two H=0 sub-cases:
-      --    M_Dbl =  H=0  ∧  R=0  →  P1 = P2  →  result := Dbl
-      --    M_Inf =  H=0  ∧  R≠0  →  P1 =-P2  →  result := O
-      M_Dbl := M_H_Zero and M_R_Zero;
-      M_Inf := M_H_Zero and (not M_R_Zero);
+   function Coord_Below_P_Mask (Bytes : Byte_Seq) return Unsigned_64 is
+      Borrow : U32 := 0;
+      D      : U32;
+   begin
+      for I in reverse I32 range 0 .. 47 loop
+         D := U32 (Bytes (Bytes'First + I)) - U32 (P384_P (I)) - Borrow;
+         Borrow := Shift_Right (D, 31);
+      end loop;
+      return 0 - Unsigned_64 (Borrow);
+   end Coord_Below_P_Mask;
 
-      --  Zero field element (point-at-infinity sentinel: Z = 0).
-      --  CT_Select_FE unconditionally sets Dst.Len := A.Len, so
-      --  Zero_FE.Len MUST match the rest of the field — using Len=1
-      --  here would silently truncate Reg_X to a 1-word value on
-      --  every call regardless of the mask, breaking the W384
-      --  invariant for every subsequent FE op (and giving wrong
-      --  Verify results on every valid signature).
-      Zero_FE.Len := W384;
-      Zero_FE.W   := (others => 0);
+   ---------------------------------------------------------------
+   --  Modular inversion: D := A^(p384 - 2) mod p384
+   --
+   --  p384 - 2 = 2^384 - 2^128 - 2^96 + 2^32 - 3
+   --           = (1^255) 0 (1^32) (0^64) (1^30) 0 1
+   --  Optimal addition chain: 384 squarings + 16 multiplies.
+   ---------------------------------------------------------------
 
-      --  Five-way CT chain, applied in order so the LAST matching
-      --  case wins:
-      --    1. Reg (default)
-      --    2. M_Dbl   → Dbl       (P1 == P2)
-      --    3. M_Inf   → O (zero)  (P1 == -P2)
-      --    4. M_P2_O  → P1        (P2 is identity)
-      --    5. M_P1_O  → P2        (P1 is identity)
-      --
-      --  Step 2: result := (M_Dbl ? Dbl : Reg)
-      CT_Select_FE (Tmp, M_Dbl, Dbl.X, Reg_X); Reg_X := Tmp;
-      CT_Select_FE (Tmp, M_Dbl, Dbl.Y, Reg_Y); Reg_Y := Tmp;
-      CT_Select_FE (Tmp, M_Dbl, Dbl.Z, Reg_Z); Reg_Z := Tmp;
-      --  Step 3: result := (M_Inf ? (0,0,0) : result).
-      --  Only Z needs to be 0 for the point at infinity, but for
-      --  CT-cleanliness zero all three.
-      CT_Select_FE (Tmp, M_Inf, Zero_FE, Reg_X); Reg_X := Tmp;
-      CT_Select_FE (Tmp, M_Inf, Zero_FE, Reg_Y); Reg_Y := Tmp;
-      CT_Select_FE (Tmp, M_Inf, Zero_FE, Reg_Z); Reg_Z := Tmp;
-      --  Step 4: result := (M_P2_O ? P1 : result)
-      CT_Select_FE (Tmp, M_P2_O, P1.X, Reg_X); P1.X := Tmp;
-      CT_Select_FE (Tmp, M_P2_O, P1.Y, Reg_Y); P1.Y := Tmp;
-      CT_Select_FE (Tmp, M_P2_O, P1.Z, Reg_Z); P1.Z := Tmp;
-      --  Step 5: result := (M_P1_O ? P2 : result)
-      CT_Select_FE (Tmp, M_P1_O, P2.X, P1.X); P1.X := Tmp;
-      CT_Select_FE (Tmp, M_P1_O, P2.Y, P1.Y); P1.Y := Tmp;
-      CT_Select_FE (Tmp, M_P1_O, P2.Z, P1.Z); P1.Z := Tmp;
+   procedure Square_N (X : in out P384_FE; Count : Positive) is
+   begin
+      for I in 1 .. Count loop
+         X := Square_F384 (X);
+      end loop;
+   end Square_N;
+
+   procedure FE_Inv (D : out P384_FE; A : in P384_FE) is
+      X2, X3, X6, X12, X15, X30, X31, X32 : P384_FE;
+      X62, X63, X126, X127, X254, X255, T : P384_FE;
+   begin
+      X2 := Square_F384 (A);
+      X2 := Mul_F384 (X2, A);                 --  2^2 - 1
+
+      X3 := Square_F384 (X2);
+      X3 := Mul_F384 (X3, A);                 --  2^3 - 1
+
+      X6 := X3;
+      Square_N (X6, 3);
+      X6 := Mul_F384 (X6, X3);                --  2^6 - 1
+
+      X12 := X6;
+      Square_N (X12, 6);
+      X12 := Mul_F384 (X12, X6);              --  2^12 - 1
+
+      X15 := X12;
+      Square_N (X15, 3);
+      X15 := Mul_F384 (X15, X3);              --  2^15 - 1
+
+      X30 := X15;
+      Square_N (X30, 15);
+      X30 := Mul_F384 (X30, X15);             --  2^30 - 1
+
+      X31 := Square_F384 (X30);
+      X31 := Mul_F384 (X31, A);               --  2^31 - 1
+
+      X32 := Square_F384 (X31);
+      X32 := Mul_F384 (X32, A);               --  2^32 - 1
+
+      X62 := X31;
+      Square_N (X62, 31);
+      X62 := Mul_F384 (X62, X31);             --  2^62 - 1
+
+      X63 := Square_F384 (X62);
+      X63 := Mul_F384 (X63, A);               --  2^63 - 1
+
+      X126 := X63;
+      Square_N (X126, 63);
+      X126 := Mul_F384 (X126, X63);           --  2^126 - 1
+
+      X127 := Square_F384 (X126);
+      X127 := Mul_F384 (X127, A);             --  2^127 - 1
+
+      X254 := X127;
+      Square_N (X254, 127);
+      X254 := Mul_F384 (X254, X127);          --  2^254 - 1
+
+      X255 := Square_F384 (X254);
+      X255 := Mul_F384 (X255, A);             --  2^255 - 1
+
+      T := X255;
+      Square_N (T, 33);
+      T := Mul_F384 (T, X32);                 --  1^255 0 1^32
+
+      Square_N (T, 94);
+      T := Mul_F384 (T, X30);                 --  ... 0^64 1^30
+
+      Square_N (T, 2);
+      D := Mul_F384 (T, A);                   --  ... 0 1 = p384 - 2
+
+      pragma Warnings (GNATprove, Off, "statement has no effect");
+      pragma Warnings (GNATprove, Off, "*is set by*");
+      Sanitize_FE (X2);
+      Sanitize_FE (X3);
+      Sanitize_FE (X6);
+      Sanitize_FE (X12);
+      Sanitize_FE (X15);
+      Sanitize_FE (X30);
+      Sanitize_FE (X31);
+      Sanitize_FE (X32);
+      Sanitize_FE (X62);
+      Sanitize_FE (X63);
+      Sanitize_FE (X126);
+      Sanitize_FE (X127);
+      Sanitize_FE (X254);
+      Sanitize_FE (X255);
+      Sanitize_FE (T);
+      pragma Warnings (GNATprove, On, "*is set by*");
+      pragma Warnings (GNATprove, On, "statement has no effect");
+   end FE_Inv;
+
+   ---------------------------------------------------------------
+   --  Point doubling: EFD dbl-2001-b for a = -3 (3M + 5S)
+   ---------------------------------------------------------------
+
+   procedure Point_Double (Q : in out Jacobian) is
+      Dlt, Gamma, Beta, Alpha : P384_FE;
+      T1, T2                  : P384_FE;
+   begin
+      Dlt   := Square_F384 (Q.Z);                     --  1S
+      Gamma := Square_F384 (Q.Y);                     --  2S
+      Beta  := Mul_F384 (Q.X, Gamma);                 --  1M
+
+      T1    := Sub_F384 (Q.X, Dlt);
+      T2    := Add_F384 (Q.X, Dlt);
+      Alpha := Mul_F384 (T1, T2);                     --  2M
+      T1    := Add_F384 (Alpha, Alpha);
+      Alpha := Add_F384 (Alpha, T1);                  --  3*(X^2 - Z^4)
+
+      T1    := Add_F384 (Beta, Beta);                 --  2*beta
+      T1    := Add_F384 (T1, T1);                     --  4*beta
+      T2    := Add_F384 (T1, T1);                     --  8*beta
+      Q.X   := Square_F384 (Alpha);                   --  3S
+      Q.X   := Sub_F384 (Q.X, T2);                    --  X' = alpha^2 - 8*beta
+
+      T2    := Add_F384 (Q.Y, Q.Z);
+      Q.Z   := Square_F384 (T2);                      --  4S
+      Q.Z   := Sub_F384 (Q.Z, Gamma);
+      Q.Z   := Sub_F384 (Q.Z, Dlt);                   --  Z' = (Y+Z)^2 - gamma - delta
+
+      T1    := Sub_F384 (T1, Q.X);                    --  4*beta - X'
+      Q.Y   := Mul_F384 (Alpha, T1);                  --  3M
+      T2    := Square_F384 (Gamma);                   --  5S
+      T2    := Add_F384 (T2, T2);
+      T2    := Add_F384 (T2, T2);
+      T2    := Add_F384 (T2, T2);                     --  8*gamma^2
+      Q.Y   := Sub_F384 (Q.Y, T2);
+   end Point_Double;
+
+   ---------------------------------------------------------------
+   --  Point addition (full Jacobian, 11M + 5S)
+   ---------------------------------------------------------------
+
+   procedure Point_Add
+     (P1  : in out Jacobian;
+      P2  : in     Jacobian;
+      Ret :    out U32)
+   is
+      T1, T2, T3, T4, T5, T6, T7 : P384_FE;
+      R64 : Unsigned_64;
+   begin
+      --  u1 = x1*z2^2 (T1), s1 = y1*z2^3 (T3)
+      T3 := Square_F384 (P2.Z);
+      T1 := Mul_F384 (P1.X, T3);
+      T4 := Mul_F384 (P2.Z, T3);
+      T3 := Mul_F384 (P1.Y, T4);
+
+      --  u2 = x2*z1^2 (T2), s2 = y2*z1^3 (T4)
+      T4 := Square_F384 (P1.Z);
+      T2 := Mul_F384 (P2.X, T4);
+      T5 := Mul_F384 (P1.Z, T4);
+      T4 := Mul_F384 (P2.Y, T5);
+
+      --  h = u2 - u1 (T2), r = s2 - s1 (T4)
+      T2 := Sub_F384 (T2, T1);
+      T4 := Sub_F384 (T4, T3);
+
+      --  Check if r (T4) is nonzero
+      R64 := T4 (0) or T4 (1) or T4 (2) or T4 (3) or T4 (4) or T4 (5);
+      Ret := U32 (R64 and 16#FFFF_FFFF#) or U32 (Shift_Right (R64, 32));
+      Ret := Shift_Right ((Ret or (0 - Ret)), 31);
+
+      --  u1*h^2 (T6), h^3 (T5)
+      T7 := Square_F384 (T2);
+      T6 := Mul_F384 (T1, T7);
+      T5 := Mul_F384 (T7, T2);
+
+      --  x3 = r^2 - h^3 - 2*u1*h^2
+      P1.X := Square_F384 (T4);
+      P1.X := Sub_F384 (P1.X, T5);
+      P1.X := Sub_F384 (P1.X, T6);
+      P1.X := Sub_F384 (P1.X, T6);
+
+      --  y3 = r*(u1*h^2 - x3) - s1*h^3
+      T6 := Sub_F384 (T6, P1.X);
+      P1.Y := Mul_F384 (T4, T6);
+      T1 := Mul_F384 (T5, T3);
+      P1.Y := Sub_F384 (P1.Y, T1);
+
+      --  z3 = h*z1*z2
+      T1 := Mul_F384 (P1.Z, P2.Z);
+      P1.Z := Mul_F384 (T1, T2);
    end Point_Add;
 
-   --  Constant-time conditional swap of two Jacobian points. If
-   --  Mask = 0x00..0, P and Q are unchanged; if Mask = 0xFF..F they
-   --  are swapped. Branch-free — the swap pattern (XOR-with-mask) is
-   --  the standard CT cswap from Montgomery-ladder implementations.
-   procedure CSwap_Point
-     (P, Q : in out Jacobian; Mask : Word);
+   ---------------------------------------------------------------
+   --  Point addition, mixed (P2 is affine: z2 = 1, 8M + 3S)
+   ---------------------------------------------------------------
 
-   procedure CSwap_Point
-     (P, Q : in out Jacobian; Mask : Word)
+   procedure Point_Add_Mixed
+     (P1  : in out Jacobian;
+      P2  : in     Jacobian;
+      Ret :    out U32)
    is
-      T : Word;
+      T1, T2, T3, T4, T5, T6, T7 : P384_FE;
+      R64 : Unsigned_64;
    begin
-      for I in 0 .. W384 - 1 loop
-         T := Mask and (P.X.W (I) xor Q.X.W (I));
-         P.X.W (I) := P.X.W (I) xor T;
-         Q.X.W (I) := Q.X.W (I) xor T;
-         T := Mask and (P.Y.W (I) xor Q.Y.W (I));
-         P.Y.W (I) := P.Y.W (I) xor T;
-         Q.Y.W (I) := Q.Y.W (I) xor T;
-         T := Mask and (P.Z.W (I) xor Q.Z.W (I));
-         P.Z.W (I) := P.Z.W (I) xor T;
-         Q.Z.W (I) := Q.Z.W (I) xor T;
-      end loop;
-   end CSwap_Point;
+      T1 := P1.X;
+      T3 := P1.Y;
 
-   procedure Scalar_Mul (P_Pt : in out Jacobian; K : Byte_Seq) is
-      R0, R1 : Jacobian;
-      B    : Word;
-      Mask : Word;
-   begin
-      Zero (R0.X, W384);
-      Zero (R0.Y, W384);
-      R0.Y.W (0) := 1;
-      FE_To_Monty (R0.Y);
-      Zero (R0.Z, W384);
-      R1 := P_Pt;
+      --  u2 = x2*z1^2 (T2), s2 = y2*z1^3 (T4)
+      T4 := Square_F384 (P1.Z);
+      T2 := Mul_F384 (P2.X, T4);
+      T5 := Mul_F384 (P1.Z, T4);
+      T4 := Mul_F384 (P2.Y, T5);
 
-      --  Constant-time Montgomery ladder.
-      --
-      --  CT trick: always do the "B=1" operation pair (R0 += R1; R1
-      --  doubled), but swap R0/R1 in/out when B=0 so the same
-      --  instructions effectively perform the "B=0" pair (R1 += R0;
-      --  R0 doubled). Mask = 0xFF..F when we want to swap, 0x00..0
-      --  otherwise — that's `-(B XOR 1)`.
-      for Byte_Idx in K'Range loop
-         pragma Loop_Invariant
-           (R0.X.Len = W384 and R0.Y.Len = W384 and R0.Z.Len = W384
-            and R1.X.Len = W384 and R1.Y.Len = W384 and R1.Z.Len = W384);
-         for Bit in reverse 0 .. 7 loop
-            pragma Loop_Invariant
-              (R0.X.Len = W384 and R0.Y.Len = W384 and R0.Z.Len = W384
-               and R1.X.Len = W384 and R1.Y.Len = W384 and R1.Z.Len = W384);
-            B    := Shift_Right (Word (K (Byte_Idx)), Bit) and 1;
-            Mask := -(B xor 1);   -- swap when B=0; no swap when B=1
-            CSwap_Point (R0, R1, Mask);
-            Point_Add (R0, R1);
-            Point_Double (R1);
-            CSwap_Point (R0, R1, Mask);
-         end loop;
-      end loop;
+      --  h = u2 - u1 (T2), r = s2 - s1 (T4)
+      T2 := Sub_F384 (T2, T1);
+      T4 := Sub_F384 (T4, T3);
 
-      P_Pt := R0;
-   end Scalar_Mul;
+      R64 := T4 (0) or T4 (1) or T4 (2) or T4 (3) or T4 (4) or T4 (5);
+      Ret := U32 (R64 and 16#FFFF_FFFF#) or U32 (Shift_Right (R64, 32));
+      Ret := Shift_Right ((Ret or (0 - Ret)), 31);
+
+      --  u1*h^2 (T6), h^3 (T5)
+      T7 := Square_F384 (T2);
+      T6 := Mul_F384 (T1, T7);
+      T5 := Mul_F384 (T7, T2);
+
+      --  x3 = r^2 - h^3 - 2*u1*h^2
+      P1.X := Square_F384 (T4);
+      P1.X := Sub_F384 (P1.X, T5);
+      P1.X := Sub_F384 (P1.X, T6);
+      P1.X := Sub_F384 (P1.X, T6);
+
+      --  y3 = r*(u1*h^2 - x3) - s1*h^3
+      T6 := Sub_F384 (T6, P1.X);
+      P1.Y := Mul_F384 (T4, T6);
+      T1 := Mul_F384 (T5, T3);
+      P1.Y := Sub_F384 (P1.Y, T1);
+
+      --  z3 = h*z1
+      P1.Z := Mul_F384 (P1.Z, T2);
+   end Point_Add_Mixed;
 
    procedure To_Affine (Pt : in out Jacobian) is
-      Z_Inv, Z_Inv2, Z_Inv3, Tmp : Big_Nat;
+      ZI, T1 : P384_FE;
    begin
-      --  PRECONDITION: Pt.Z must be non-zero (i.e. Pt is not O).
-      FE_Inv (Z_Inv, Pt.Z);
-      FE_Sqr (Z_Inv2, Z_Inv);
-      FE_Mul (Z_Inv3, Z_Inv2, Z_Inv);
-      FE_Mul (Tmp, Pt.X, Z_Inv2);
-      Pt.X := Tmp;
-      FE_Mul (Tmp, Pt.Y, Z_Inv3);
-      Pt.Y := Tmp;
-      Zero (Pt.Z, W384);
-      Pt.Z.W (0) := 1;
-      FE_To_Monty (Pt.Z);
+      FE_Inv (ZI, Pt.Z);
+      T1   := Square_F384 (ZI);
+      Pt.X := Mul_F384 (T1, Pt.X);
+      T1   := Mul_F384 (T1, ZI);
+      Pt.Y := Mul_F384 (T1, Pt.Y);
+      Pt.Z := Mul_F384 (Pt.Z, ZI);
+
+      pragma Warnings (GNATprove, Off, "statement has no effect");
+      pragma Warnings (GNATprove, Off, "*is set by*");
+      Sanitize_FE (ZI);
+      Sanitize_FE (T1);
+      pragma Warnings (GNATprove, On, "*is set by*");
+      pragma Warnings (GNATprove, On, "statement has no effect");
    end To_Affine;
 
    procedure Make_Generator (G : out Jacobian) is
+      use SPARKTLSCrypto.P384.Fixed_Base;
    begin
-      Decode (G.X, P384_GX);
-      G.X.Len := W384;  --  Ensure Len matches field width
-      FE_To_Monty (G.X);
-      Decode (G.Y, P384_GY);
-      G.Y.Len := W384;
-      FE_To_Monty (G.Y);
-      Zero (G.Z, W384);
-      G.Z.W (0) := 1;
-      FE_To_Monty (G.Z);
+      G.X := Fixed_G (0) (0).X;
+      G.Y := Fixed_G (0) (0).Y;
+      G.Z := FE_One;
    end Make_Generator;
 
    procedure Make_Point (Pt : out Jacobian; Qx, Qy : Byte_Seq) is
-      X_Buf : Byte_Seq (0 .. 47);
-      Y_Buf : Byte_Seq (0 .. 47);
    begin
-      X_Buf := Qx;
-      Y_Buf := Qy;
-      Decode (Pt.X, X_Buf);
-      Pt.X.Len := W384;
-      FE_To_Monty (Pt.X);
-      Decode (Pt.Y, Y_Buf);
-      Pt.Y.Len := W384;
-      FE_To_Monty (Pt.Y);
-      Zero (Pt.Z, W384);
-      Pt.Z.W (0) := 1;
-      FE_To_Monty (Pt.Z);
+      Bytes_To_FE (Pt.X, Qx);
+      Bytes_To_FE (Pt.Y, Qy);
+      Pt.Z := FE_One;
    end Make_Point;
-
-   function Coord_Below_P_Mask (Bytes : Byte_Seq) return Word is
-      Buf   : constant Byte_Seq (0 .. 47) := Bytes;
-      V     : Big_Nat;
-      Trial : Arith_Result;
-   begin
-      Decode (V, Buf);
-      V.Len := W384;
-      Trial := CT_Sub (V, P, 0);
-      --  borrow = 1 exactly when V < p
-      return -Trial.Carry;
-   end Coord_Below_P_Mask;
 
 end SPARKTLSCrypto.P384.Field;

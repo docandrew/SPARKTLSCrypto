@@ -39,8 +39,10 @@ def emit(csrc, prefix, cname, adaname, sig, limbs):
         sys.exit(f'FATAL: {cname} not fully translated:\n' + '\n'.join(bad))
 
     # The condition is arg1 in C but Cond in the Ada signature.
+    # Normalize any nonzero Cond to 0/1 so public Selectznz behaves identically
+    # to fiat-crypto's (!(!arg1)) even when passed e.g. Nonzero's output.
     if cname == 'selectznz':
-        stmts = [s.replace('Arg1,', 'Cond,') for s in stmts]
+        stmts = [s.replace('Arg1,', 'Cond_Bit,') for s in stmts]
 
     # Fold the out1(i) := xN assignments into one aggregate, matching the
     # existing hand-written Fiat_P256 body.
@@ -54,6 +56,8 @@ def emit(csrc, prefix, cname, adaname, sig, limbs):
             rest.append(s)
 
     lines = [f'   function {adaname} {sig} is', '      Out1 : FE;']
+    if cname == 'selectznz':
+        lines.append('      Cond_Bit : constant Unsigned_64 := Shift_Right (Cond or (0 - Cond), 63);')
     lines += fmt_decls(decls)
     lines += ['   begin'] + rest
     lines.append(f'      Out1 := ({", ".join(outs[i] for i in range(limbs))});')
@@ -80,8 +84,6 @@ HEADER = '''--  SPARKTLSCrypto {pkg} -- faithful port of fiat-crypto {cfile}
 --  shuffling with semantics identical to an obvious loop. Same choice as
 --  Fiat_P256.
 
-with Interfaces; use Interfaces;
-
 package body SPARKTLSCrypto.{pkg} with
    SPARK_Mode => On
 is
@@ -102,13 +104,20 @@ is
       Arg1 :     Unsigned_64;
       Arg2 :     Unsigned_64;
       Arg3 :     Unsigned_64)
-   with Inline
+   with Inline,
+        Post => True
    is
-      X : constant Unsigned_128 :=
-         Unsigned_128 (Arg1) + Unsigned_128 (Arg2) + Unsigned_128 (Arg3);
+      --  64-bit formulation (matching Fiat_P256): two wrapping adds, each
+      --  carry read back as a compare. GCC turns this into an add/adc pair,
+      --  avoiding 128-bit zero-extend and extra moves. Arg1 is always a 0/1
+      --  carry-in (fiat uint1), so C1 and C2 cannot both be 1.
+      S1 : constant Unsigned_64 := Arg2 + Arg3;
+      C1 : constant Unsigned_64 := Boolean'Pos (S1 < Arg2);
+      S2 : constant Unsigned_64 := S1 + Arg1;
+      C2 : constant Unsigned_64 := Boolean'Pos (S2 < S1);
    begin
-      Out1 := Unsigned_64 (X and 16#FFFF_FFFF_FFFF_FFFF#);
-      Out2 := Unsigned_64 (Shift_Right (X, 64));
+      Out1 := S2;
+      Out2 := C1 + C2;
    end Addcarryx_U64;
 
    procedure Subborrowx_U64
@@ -117,13 +126,18 @@ is
       Arg1 :     Unsigned_64;
       Arg2 :     Unsigned_64;
       Arg3 :     Unsigned_64)
-   with Inline
+   with Inline,
+        Post => True
    is
-      X : constant Unsigned_128 :=
-         Unsigned_128 (Arg2) - Unsigned_128 (Arg1) - Unsigned_128 (Arg3);
+      --  Same 64-bit formulation for the borrow chain: Arg2 - Arg3 - Arg1
+      --  with Arg1 the 0/1 borrow-in (fiat uint1).
+      D1 : constant Unsigned_64 := Arg2 - Arg3;
+      B1 : constant Unsigned_64 := Boolean'Pos (Arg2 < Arg3);
+      D2 : constant Unsigned_64 := D1 - Arg1;
+      B2 : constant Unsigned_64 := Boolean'Pos (D1 < Arg1);
    begin
-      Out1 := Unsigned_64 (X and 16#FFFF_FFFF_FFFF_FFFF#);
-      Out2 := Unsigned_64 (Shift_Right (X, 64)) and 1;
+      Out1 := D2;
+      Out2 := B1 + B2;
    end Subborrowx_U64;
 
    procedure Mulx_U64
@@ -131,7 +145,8 @@ is
       Out2 : out Unsigned_64;
       Arg1 :     Unsigned_64;
       Arg2 :     Unsigned_64)
-   with Inline
+   with Inline,
+        Post => True
    is
       X : constant Unsigned_128 := Unsigned_128 (Arg1) * Unsigned_128 (Arg2);
    begin
@@ -144,7 +159,8 @@ is
       Arg1 :     Unsigned_64;
       Arg2 :     Unsigned_64;
       Arg3 :     Unsigned_64)
-   with Inline
+   with Inline,
+        Post => True
    is
       --  Branchless constant-time select, identical to the Fiat_P256 port.
       --  Negating on a modular type yields all-ones for 1 and zero for 0, so
@@ -230,7 +246,7 @@ if __name__ == '__main__':
     csrc = open(cfile).read()
     pkg = PKG[target]
 
-    out = [HEADER.format(pkg=pkg, cfile=cfile, target=target,
+    out = [HEADER.format(pkg=pkg, cfile=os.path.basename(cfile), target=target,
                          low=pkg.lower())]
     for cname, adaname, sig in FUNCS:
         out.append(emit(csrc, target, cname, adaname, sig, limbs))
