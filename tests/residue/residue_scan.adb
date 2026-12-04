@@ -26,6 +26,7 @@ with SPARKNaCl;                  use SPARKNaCl;
 with SPARKNaCl.Hashing.SHA512;
 with SPARKTLSCrypto.P256.ECDSA;
 with SPARKTLSCrypto.P384.ECDSA;
+with SPARKTLSCrypto.P384.Point;
 with SPARKTLSCrypto.RSA;
 with SPARKTLSCrypto.RFC6979;
 with SPARKTLSCrypto.X25519;
@@ -382,6 +383,24 @@ procedure Residue_Scan is
    begin
       SPARKTLSCrypto.P384.ECDSA.Sign (P384_H, P384_D, P384_K, P384_Blind, P384_R, P384_S, P384_OK);
    end Case_P384;
+   P384_Peer_PK  : Byte_Seq (0 .. 96);
+   P384_SS       : Bytes_48;
+   P384_ECDHE_OK : Boolean := False;
+   function P384_ECDHE_Expected return Byte_Seq is
+      PK  : Byte_Seq (0 .. 96);
+      SS  : Bytes_48;
+      OK  : Boolean;
+   begin
+      SPARKTLSCrypto.P384.Point.P384_Mulgen (PK, P384_K);
+      SPARKTLSCrypto.P384.Point.P384_ECDHE (SS, OK, P384_D, PK);
+      return Byte_Seq (SS);
+   end P384_ECDHE_Expected;
+   P384_SS_Ref : aliased constant Byte_Seq := P384_ECDHE_Expected;
+   procedure Case_P384_ECDHE is
+   begin
+      SPARKTLSCrypto.P384.Point.P384_ECDHE_Blinded
+        (P384_SS, P384_ECDHE_OK, P384_D, P384_Peer_PK, P384_Blind);
+   end Case_P384_ECDHE;
    procedure Case_6979 is
    begin
       SPARKTLSCrypto.RFC6979.Derive_K_P256 (Bytes_32 (P256_D), P256_H, K6979, K6979_OK);
@@ -416,6 +435,7 @@ procedure Residue_Scan is
    end Case_RSA;
 begin
    SPARKTLSCrypto.Ed25519.Keypair (Ed_Seed, Ed_PK, Ed_SK);
+   SPARKTLSCrypto.P384.Point.P384_Mulgen (P384_Peer_PK, P384_K);
    RSA_CRT.Valid := True;
    RSA_CRT.Prime_Len := 128;
    RSA_CRT.P (0 .. 127) := K_P;   RSA_CRT.Q (0 .. 127) := K_Q;
@@ -427,6 +447,7 @@ begin
         Is_Control => True);
    Run ("P-256 ECDSA sign  ", Case_P256'Access, (P256_D'Access, P256_K'Access), "1=d 2=k");
    Run ("P-384 ECDSA sign  ", Case_P384'Access, (P384_D'Access, P384_K'Access), "1=d 2=k");
+   Run ("P-384 ECDHE blind ", Case_P384_ECDHE'Access, (P384_D'Access, P384_SS_Ref'Access), "1=sk 2=shared");
    Run ("RFC 6979 P-256 k  ", Case_6979'Access, (1 => P256_D'Access), "1=d");
    Run ("X25519 scalar mult", Case_X25519'Access, (X_SK_N'Access, X_Clamped'Access), "1=sk 2=clamped sk");
    Run ("X25519 fixed-base ", Case_X25519_Base'Access, (X_SK_N'Access, X_Clamped'Access), "1=sk 2=clamped sk");

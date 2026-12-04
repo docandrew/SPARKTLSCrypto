@@ -1,24 +1,14 @@
 --  SPARKTLS ECDSA P-384 Signature Verification and Signing
---  Uses SPARK-proven BigNat for group order arithmetic.
+--  Uses Fiat_P384 / P384.Point for curve arithmetic and Fiat_P384_Scalar
+--  for group-order arithmetic (pure SPARK, Coq-verified field ops).
 
-with SPARKNaCl;                use SPARKNaCl;
-with SPARKTLSCrypto.BigNat64;   use SPARKTLSCrypto.BigNat64;
-with SPARKTLSCrypto.P384.Field;
+with SPARKNaCl;                 use SPARKNaCl;
 with SPARKTLSCrypto.P384.Point;
 
 package SPARKTLSCrypto.P384.ECDSA with
-   SPARK_Mode        => On
+   SPARK_Mode => On
 is
-   pragma Elaborate_Body;
-   N : constant Big_Nat :=
-     (Len => Field.W384,
-      W   => (16#ECEC196ACCC52973#, 16#581A0DB248B0A77A#, 16#C7634D81F4372DDF#,
-              16#FFFFFFFFFFFFFFFF#, 16#FFFFFFFFFFFFFFFF#, 16#FFFFFFFFFFFFFFFF#,
-              others => 0));
-   --  -N^-1 mod 2^64
-   N_M0I : constant Word := 16#6ED46089E88FDC45#;
-
-   function Initialized return Boolean is (N.Len = Field.W384)
+   function Initialized return Boolean is (True)
      with Ghost;
 
    function Verify
@@ -33,7 +23,7 @@ is
                and S'First = 0 and S'Length = 48;
 
    --  Blind: Point.Blind_Len fresh random bytes; the nonce multiply runs
-   --  through Point.Scalar_Mul_Blinded (blinded scalar, randomised
+   --  through Point.P384_Mulgen_Blinded (blinded scalar, randomised
    --  coordinates). OK = False, with zero R_Out and S_Out, if the nonce
    --  point fails the curve equation (a corrupted computation would
    --  otherwise become a wrong signature that can leak the key).
@@ -45,11 +35,11 @@ is
       R_Out :    out Byte_Seq;
       S_Out :    out Byte_Seq;
       OK    :    out Boolean)
-   with Pre    => D'First = 0 and D'Length = 48
-                  and K'First = 0 and K'Length = 48
-                  and Blind'First = 0 and Blind'Length = Point.Blind_Len
-                  and R_Out'First = 0 and R_Out'Length = 48
-                  and S_Out'First = 0 and S_Out'Length = 48;
+   with Pre => D'First = 0 and D'Length = 48
+               and K'First = 0 and K'Length = 48
+               and Blind'First = 0 and Blind'Length = Point.Blind_Len
+               and R_Out'First = 0 and R_Out'Length = 48
+               and S_Out'First = 0 and S_Out'Length = 48;
 
    --  Compute public key Q = d * G. Returns uncompressed point (Qx, Qy).
    procedure Public_Key

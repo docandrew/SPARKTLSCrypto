@@ -27,9 +27,9 @@ GEN="$ROOT/tools/fiat/generate.py"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-if [[ ! -f "$ROOT/tools/fiat/p384_64.c" ]]; then
-    echo "SKIP: pinned fiat-crypto sources absent; see tools/fiat/README.md"
-    exit 0
+if [[ ! -f "$ROOT/tools/fiat/p384_64.c" || ! -f "$ROOT/tools/fiat/p384_scalar_64.c" ]]; then
+    echo "FAIL: pinned fiat-crypto sources missing in tools/fiat/; see tools/fiat/README.md" >&2
+    exit 1
 fi
 
 rc=0

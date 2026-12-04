@@ -22,7 +22,10 @@ with SPARKTLSCrypto.Hashing.SHA256;
 with SPARKTLSCrypto.HKDF;
 with SPARKTLSCrypto.MAC;
 with SPARKTLSCrypto.Base64;
+with SPARKTLSCrypto.Fiat_P384;
 with SPARKTLSCrypto.P384.ECDSA;
+with SPARKTLSCrypto.P384.Field;
+with SPARKTLSCrypto.P384.Fixed_Base;
 with SPARKTLSCrypto.P384.Point;
 with SPARKTLSCrypto.RFC6979;
 with SPARKTLSCrypto.RSA;
@@ -627,6 +630,70 @@ procedure Smoke_Tests is
       Check ("p384 sign: signature verifies",
              OK_S1 and then SPARKTLSCrypto.P384.ECDSA.Verify
                (Hash, PK_A (1 .. 48), PK_A (49 .. 96), R1, S1));
+
+      --  P-384 fixed-base table self-consistency (all 2400 points)
+      declare
+         use SPARKTLSCrypto.P384.Fixed_Base;
+         use SPARKTLSCrypto.P384.Field;
+         use type SPARKTLSCrypto.Fiat_P384.FE;
+         Base, Acc, Tmp : Jacobian;
+         Flag : U32;
+         Good : Boolean := True;
+         function Matches (P : Jacobian; E : Affine_Mont) return Boolean is
+            Q : Jacobian := P;
+         begin
+            To_Affine (Q);
+            return Q.X = E.X and then Q.Y = E.Y;
+         end Matches;
+      begin
+         Base := (X => Fixed_G (0) (0).X, Y => Fixed_G (0) (0).Y, Z => FE_One);
+         for Win in Window_Index loop
+            if Win > 0 then
+               for D in 1 .. 6 loop
+                  Point_Double (Base);
+               end loop;
+               Good := Good and then Matches (Base, Fixed_G (Win) (0));
+               Base := (X => Fixed_G (Win) (0).X, Y => Fixed_G (Win) (0).Y, Z => FE_One);
+            end if;
+            Acc := Base;
+            for J in 1 .. 31 loop
+               if J = 1 then
+                  Point_Double (Acc);
+               else
+                  Tmp := (X => Fixed_G (Win) (0).X, Y => Fixed_G (Win) (0).Y, Z => FE_One);
+                  Point_Add_Mixed (Acc, Tmp, Flag);
+               end if;
+               Good := Good and then Matches (Acc, Fixed_G (Win) (J));
+            end loop;
+         end loop;
+         Check ("p384 fixed-base table self-consistent (2400 points)", Good);
+      end;
+
+      --  Edge cases: Hash = 0 (U1 = 0, QQ = O), Hash >= n, s = 0 rejected, Selectznz Cond = 2
+      declare
+         Zero_Hash : constant Bytes_48 := (others => 0);
+         Max_Hash  : constant Bytes_48 := (others => 16#FF#);
+         Zero_Key  : constant Byte_Seq (0 .. 47) := (others => 0);
+         R_E, S_E  : Byte_Seq (0 .. 47);
+         OK_E      : Boolean;
+         use type SPARKTLSCrypto.Fiat_P384.FE;
+      begin
+         SPARKTLSCrypto.P384.ECDSA.Sign (Zero_Hash, SK_A, Byte_Seq (K), Blind_1, R_E, S_E, OK_E);
+         Check ("p384 sign/verify Hash=0 (U1=0)",
+                OK_E and then SPARKTLSCrypto.P384.ECDSA.Verify
+                  (Zero_Hash, PK_A (1 .. 48), PK_A (49 .. 96), R_E, S_E));
+         SPARKTLSCrypto.P384.ECDSA.Sign (Max_Hash, SK_A, Byte_Seq (K), Blind_1, R_E, S_E, OK_E);
+         Check ("p384 sign/verify Hash>=n",
+                OK_E and then SPARKTLSCrypto.P384.ECDSA.Verify
+                  (Max_Hash, PK_A (1 .. 48), PK_A (49 .. 96), R_E, S_E));
+         --  D = 0, Hash = 0 forces s = 0 mod n -> Sign must fail closed (OK = False)
+         SPARKTLSCrypto.P384.ECDSA.Sign (Zero_Hash, Zero_Key, Byte_Seq (K), Blind_1, R_E, S_E, OK_E);
+         Check ("p384 sign rejects s=0", not OK_E);
+         Check ("fiat p384 selectznz handles even nonzero Cond",
+                SPARKTLSCrypto.Fiat_P384.Selectznz
+                  (2, SPARKTLSCrypto.Fiat_P384.FE_Zero, SPARKTLSCrypto.Fiat_P384.FE_One)
+                = SPARKTLSCrypto.Fiat_P384.FE_One);
+      end;
    end Test_P384_Blinding;
 
    --  The buffer-based Base64 procedures (the only entry points; no
