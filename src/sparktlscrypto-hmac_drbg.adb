@@ -12,11 +12,13 @@ is
    --  call or task interaction. Three HMACs per 32-byte request.
 
    --  Anti-DSE scrubber for 32-byte DRBG working material.
+   --  Separate spec required so No_Inline + Post compiles under -gnata.
    procedure Scrub_Bytes_32 (B : out Bytes_32)
    with No_Inline,
         Global => null,
-        Post   => (for all I in B'Range => B (I) = 0)
-   is
+        Post   => (for all I in B'Range => B (I) = 0);
+
+   procedure Scrub_Bytes_32 (B : out Bytes_32) is
    begin
       B := (others => 0);
       pragma Inspection_Point (B);
