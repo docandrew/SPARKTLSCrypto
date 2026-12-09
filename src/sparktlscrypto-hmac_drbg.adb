@@ -11,6 +11,17 @@ is
    --  functions are straight-line computation, with no I/O, delay, entry
    --  call or task interaction. Three HMACs per 32-byte request.
 
+   --  Anti-DSE scrubber for 32-byte DRBG working material.
+   procedure Scrub_Bytes_32 (B : out Bytes_32)
+   with No_Inline,
+        Global => null,
+        Post   => (for all I in B'Range => B (I) = 0)
+   is
+   begin
+      B := (others => 0);
+      pragma Inspection_Point (B);
+   end Scrub_Bytes_32;
+
    --  10.1.2.2 HMAC_DRBG_Update (provided_data = Data):
    --    K = HMAC (K, V || 0x00 || Data); V = HMAC (K, V);
    --    if Data is non-empty: K = HMAC (K, V || 0x01 || Data); V = HMAC (K, V).
@@ -42,6 +53,7 @@ is
       pragma Warnings (GNATprove, Off, "statement has no effect");
       pragma Warnings (GNATprove, Off, "*is set by*");
       Sanitize (Msg);
+      Scrub_Bytes_32 (D);
       pragma Warnings (GNATprove, On, "*is set by*");
       pragma Warnings (GNATprove, On, "statement has no effect");
    end Update;
@@ -132,12 +144,21 @@ is
       --  Step 7
       S.Counter := S.Counter + 1;
       OK := True;
+      pragma Warnings (GNATprove, Off, "statement has no effect");
+      pragma Warnings (GNATprove, Off, "*is set by*");
+      Scrub_Bytes_32 (D);
+      pragma Warnings (GNATprove, On, "*is set by*");
+      pragma Warnings (GNATprove, On, "statement has no effect");
    end Generate;
 
    procedure Sanitize (S : out State) is
    begin
-      S := (K => (others => 0), V => (others => 0),
-            Counter => 0, Interval => Max_Reseed_Interval, Live => False);
+      Scrub_Bytes_32 (S.K);
+      Scrub_Bytes_32 (S.V);
+      S.Counter  := 0;
+      S.Interval := Max_Reseed_Interval;
+      S.Live     := False;
+      pragma Inspection_Point (S);
    end Sanitize;
 
    ----------------------------------------------------------------------------

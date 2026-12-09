@@ -308,5 +308,13 @@ is
                                   Long_Long_Integer (I) * 4 / 3 + 1);
          pragma Loop_Invariant (In_Idx >= I);
       end loop;
+
+      --  Scrub decoded sextets from stack (PEM private keys pass through here).
+      pragma Warnings (GNATprove, Off, "statement has no effect");
+      pragma Warnings (GNATprove, Off, "unused assignment");
+      Sextets := (others => 0);
+      pragma Inspection_Point (Sextets);
+      pragma Warnings (GNATprove, On, "unused assignment");
+      pragma Warnings (GNATprove, On, "statement has no effect");
    end Decode;
 end SPARKTLSCrypto.Base64;

@@ -32,6 +32,8 @@ with SPARKTLSCrypto.RFC6979;
 with SPARKTLSCrypto.X25519;
 with SPARKTLSCrypto.Ed25519;
 with SPARKTLSCrypto.HMAC_DRBG;
+with SPARKTLSCrypto.MAC;
+with SPARKTLSCrypto.Base64;
 
 procedure Residue_Scan is
    Scan_Bytes : constant := 262_144;   --  256 KB below the harness
@@ -362,6 +364,55 @@ procedure Residue_Scan is
    end DRBG_First_V;
    DRBG_V1 : aliased constant Byte_Seq := DRBG_First_V;
 
+   --  HMAC-SHA-256: key and ipad/opad must not survive on stack.
+   HMAC_Key  : aliased constant Byte_Seq := Rand (32);
+   HMAC_Msg  : constant Byte_Seq (0 .. 31) := (others => 16#55#);
+   HMAC_Out  : Bytes_32;
+   function Make_Pad (K : Byte_Seq; X : Byte) return Byte_Seq is
+      P : Byte_Seq (0 .. 63) := (others => X);
+   begin
+      for I in K'Range loop
+         P (I) := P (I) xor K (I);
+      end loop;
+      return P;
+   end Make_Pad;
+   HMAC_IPad : aliased constant Byte_Seq := Make_Pad (HMAC_Key, 16#36#);
+   HMAC_OPad : aliased constant Byte_Seq := Make_Pad (HMAC_Key, 16#5C#);
+
+   --  Base64.Decode: decoded sextets of secret bytes must not survive on stack.
+   B64_Plain : constant Byte_Seq (0 .. 31) := Rand (32);
+   function Make_B64 (P : Byte_Seq) return SPARKTLSCrypto.Base64.Base64_String is
+      Buf : String (1 .. 44);
+      Len : Natural;
+   begin
+      SPARKTLSCrypto.Base64.Encode (P, Buf, Len);
+      return SPARKTLSCrypto.Base64.Base64_String (Buf (1 .. Len));
+   end Make_B64;
+   B64_Encoded : constant SPARKTLSCrypto.Base64.Base64_String := Make_B64 (B64_Plain);
+   B64_Out     : Byte_Seq (0 .. 31);
+   B64_Out_Len : Natural;
+   function Make_Sextets (P : Byte_Seq) return Byte_Seq is
+      S : Byte_Seq (0 .. 43) := (others => 0);
+      J : N32 := 0;
+   begin
+      --  First 30 bytes = 10 complete 3-byte blocks -> 40 sextets
+      for B in N32 range 0 .. 9 loop
+         declare
+            B1 : constant Unsigned_8 := Unsigned_8 (P (B * 3));
+            B2 : constant Unsigned_8 := Unsigned_8 (P (B * 3 + 1));
+            B3 : constant Unsigned_8 := Unsigned_8 (P (B * 3 + 2));
+         begin
+            S (J)     := Byte (Shift_Right (B1, 2));
+            S (J + 1) := Byte ((Shift_Left (B1, 4) or Shift_Right (B2, 4)) and 16#3F#);
+            S (J + 2) := Byte ((Shift_Left (B2, 2) or Shift_Right (B3, 6)) and 16#3F#);
+            S (J + 3) := Byte (B3 and 16#3F#);
+            J := J + 4;
+         end;
+      end loop;
+      return S (0 .. 39);
+   end Make_Sextets;
+   B64_Sextets : aliased constant Byte_Seq := Make_Sextets (B64_Plain);
+
    --  Negative control: a routine that copies the secret into a local and
    --  returns without scrubbing. The scanner must see this one.
    Ctl_Secret : aliased constant Byte_Seq := Rand (32);
@@ -418,6 +469,18 @@ procedure Residue_Scan is
    begin
       SPARKTLSCrypto.Ed25519.Sign (Ed_SM, Ed_Msg, Ed_SK);
    end Case_Ed25519;
+   procedure Case_Ed25519_Keypair is
+   begin
+      SPARKTLSCrypto.Ed25519.Keypair (Ed_Seed, Ed_PK, Ed_SK);
+   end Case_Ed25519_Keypair;
+   procedure Case_HMAC is
+   begin
+      SPARKTLSCrypto.MAC.HMAC_SHA_256 (HMAC_Out, HMAC_Msg, HMAC_Key);
+   end Case_HMAC;
+   procedure Case_Base64 is
+   begin
+      SPARKTLSCrypto.Base64.Decode (B64_Encoded, B64_Out, B64_Out_Len);
+   end Case_Base64;
    procedure Case_DRBG is
    begin
       SPARKTLSCrypto.HMAC_DRBG.Instantiate (DRBG_State, DRBG_Entropy, DRBG_Nonce, DRBG_Empty);
@@ -452,6 +515,9 @@ begin
    Run ("X25519 scalar mult", Case_X25519'Access, (X_SK_N'Access, X_Clamped'Access), "1=sk 2=clamped sk");
    Run ("X25519 fixed-base ", Case_X25519_Base'Access, (X_SK_N'Access, X_Clamped'Access), "1=sk 2=clamped sk");
    Run ("Ed25519 sign      ", Case_Ed25519'Access, (Ed_Seed_N'Access, Ed_Hash'Access), "1=seed 2=scalar||prefix");
+   Run ("Ed25519 keypair   ", Case_Ed25519_Keypair'Access, (Ed_Seed_N'Access, Ed_Hash'Access), "1=seed 2=scalar||prefix");
+   Run ("HMAC-SHA-256      ", Case_HMAC'Access, (HMAC_Key'Access, HMAC_IPad'Access, HMAC_OPad'Access), "1=key 2=ipad 3=opad");
+   Run ("Base64 decode     ", Case_Base64'Access, (1 => B64_Sextets'Access), "1=decoded sextets");
    Run ("HMAC_DRBG seed+gen ", Case_DRBG'Access, (DRBG_Entropy'Access, DRBG_Nonce'Access, DRBG_V1'Access),
         "1=entropy 2=nonce 3=V after first request");
    Run ("RSA-2048 PSS sign ", Case_RSA'Access,

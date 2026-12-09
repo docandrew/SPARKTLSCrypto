@@ -1059,7 +1059,22 @@ is
       D (0)  := D (0) and 248;
       D (31) := (D (31) and 127) or 64;
       PK := Pack (Scalarbase (D (0 .. 31)));
-      SK := Seed & PK;
+      SK := (others => 0);
+      SK (0 .. 31)  := Seed;
+      SK (32 .. 63) := PK;
+
+      --  Scrub expanded secret scalar and nonce prefix (D) from stack.
+      pragma Warnings (GNATprove, Off, "statement has no effect");
+      pragma Warnings (GNATprove, Off, "*is set by*");
+      SPARKNaCl.Sanitize (Byte_Seq (D));
+      pragma Warnings (GNATprove, On, "*is set by*");
+      pragma Warnings (GNATprove, On, "statement has no effect");
+      pragma Warnings (GNATprove, Off, "statement has no effect");
+      pragma Warnings (GNATprove, Off, "unused assignment");
+      D := (others => 0);
+      pragma Inspection_Point (D);
+      pragma Warnings (GNATprove, On, "unused assignment");
+      pragma Warnings (GNATprove, On, "statement has no effect");
    end Keypair;
 
    procedure Sign
