@@ -1,6 +1,7 @@
 with Interfaces; use Interfaces;
 with SPARKTLSCrypto.CPU;
 with SPARKTLSCrypto.BigNat64_ADX;
+with SPARKTLSCrypto.U128; use SPARKTLSCrypto.U128;
 
 package body SPARKTLSCrypto.BigNat64 with
    SPARK_Mode => On
@@ -80,7 +81,7 @@ is
       Ctl  : Word) return Arith_Result
    is
       R  : Big_Nat;
-      CC : DWord := 0;
+      CC : DWord := U128.Zero;
    begin
       R.Len := A.Len;
       R.W   := (others => 0);
@@ -92,13 +93,13 @@ is
             Bw  : constant Word := B.W (I);
             Diff : DWord;
          begin
-            Diff := DWord (Aw) - DWord (Bw) - CC;
-            R.W (I) := CT_Mux (Ctl, Word (Diff and Word_Mask), Aw);
-            CC := Shift_Right (Diff, 2 * Word_Bits - 1) and 1;
+            Diff := To_U128 (Aw) - To_U128 (Bw) - CC;
+            R.W (I) := CT_Mux (Ctl, To_U64 (Diff and Word_Mask), Aw);
+            CC := Shift_Right (Diff, 2 * Word_Bits - 1) and One;
          end;
       end loop;
 
-      return (Value => R, Carry => Word (CC));
+      return (Value => R, Carry => To_U64 (CC));
    end CT_Sub;
 
    ----------------------------------------------------------------------------
@@ -110,7 +111,7 @@ is
       Ctl  : Word) return Arith_Result
    is
       R  : Big_Nat;
-      CC : DWord := 0;
+      CC : DWord := U128.Zero;
    begin
       R.Len := A.Len;
       R.W   := (others => 0);
@@ -122,13 +123,13 @@ is
             Bw : constant Word := B.W (I);
             Sum : DWord;
          begin
-            Sum := DWord (Aw) + DWord (Bw) + CC;
-            R.W (I) := CT_Mux (Ctl, Word (Sum and Word_Mask), Aw);
+            Sum := To_U128 (Aw) + To_U128 (Bw) + CC;
+            R.W (I) := CT_Mux (Ctl, To_U64 (Sum and Word_Mask), Aw);
             CC := Shift_Right (Sum, Word_Bits);
          end;
       end loop;
 
-      return (Value => R, Carry => Word (CC));
+      return (Value => R, Carry => To_U64 (CC));
    end CT_Add;
 
    ----------------------------------------------------------------------------
@@ -245,7 +246,7 @@ is
       M0I    : in  Word)
    is
       Len : constant Word_Count := M.Len;
-      DH  : DWord := 0;
+      DH  : DWord := U128.Zero;
    begin
       Zero (Result, Len);
 
@@ -263,28 +264,28 @@ is
             --  Word 0 is peeled out of the loop: its low word is zero by
             --  construction of F and is dropped, so the loop body below
             --  stores every word unconditionally.
-            Z  := DWord (Result.W (0)) + DWord (AU) * DWord (B.W (0));
+            Z  := To_U128 (Result.W (0)) + To_U128 (AU) * To_U128 (B.W (0));
             R1 := Shift_Right (Z, Word_Bits);
-            T  := Word (Z and Word_Mask);
-            Z  := DWord (T) + DWord (F) * DWord (M.W (0));
+            T  := To_U64 (Z and Word_Mask);
+            Z  := To_U128 (T) + To_U128 (F) * To_U128 (M.W (0));
             R2 := Shift_Right (Z, Word_Bits);
 
             for V in 1 .. Len - 1 loop
                pragma Loop_Invariant (Result.Len = Len);
-               Z := DWord (Result.W (V)) +
-                    DWord (AU) * DWord (B.W (V)) + R1;
+               Z := To_U128 (Result.W (V)) +
+                    To_U128 (AU) * To_U128 (B.W (V)) + R1;
                R1 := Shift_Right (Z, Word_Bits);
-               T := Word (Z and Word_Mask);
-               Z := DWord (T) +
-                    DWord (F) * DWord (M.W (V)) + R2;
+               T := To_U64 (Z and Word_Mask);
+               Z := To_U128 (T) +
+                    To_U128 (F) * To_U128 (M.W (V)) + R2;
                R2 := Shift_Right (Z, Word_Bits);
-               Result.W (V - 1) := Word (Z and Word_Mask);
+               Result.W (V - 1) := To_U64 (Z and Word_Mask);
             end loop;
 
             declare
                ZH : constant DWord := DH + R1 + R2;
             begin
-               Result.W (Len - 1) := Word (ZH and Word_Mask);
+               Result.W (Len - 1) := To_U64 (ZH and Word_Mask);
                DH := Shift_Right (ZH, Word_Bits);
             end;
          end;
@@ -296,31 +297,31 @@ is
       --  per call. Constant time: the borrow scan and the masked
       --  subtraction both walk every word whatever the outcome.
       declare
-         Borrow : DWord := 0;
+         Borrow : DWord := U128.Zero;
          Ctl    : Word;
-         CC     : DWord := 0;
+         CC     : DWord := U128.Zero;
       begin
          for I in 0 .. Len - 1 loop
             pragma Loop_Invariant (Result.Len = Len);
             declare
                Diff : constant DWord :=
-                 DWord (Result.W (I)) - DWord (M.W (I)) - Borrow;
+                 To_U128 (Result.W (I)) - To_U128 (M.W (I)) - Borrow;
             begin
-               Borrow := Shift_Right (Diff, 2 * Word_Bits - 1) and 1;
+               Borrow := Shift_Right (Diff, 2 * Word_Bits - 1) and One;
             end;
          end loop;
          --  Borrow = 1 means Result < M as Len-word values
-         Ctl := CT_Neq (Word (DH and Word_Mask), 0) or
-                CT_Not (Word (Borrow));
+         Ctl := CT_Neq (To_U64 (DH and Word_Mask), 0) or
+                CT_Not (To_U64 (Borrow));
          for I in 0 .. Len - 1 loop
             pragma Loop_Invariant (Result.Len = Len);
             declare
                Diff : constant DWord :=
-                 DWord (Result.W (I)) - DWord (M.W (I)) - CC;
+                 To_U128 (Result.W (I)) - To_U128 (M.W (I)) - CC;
             begin
                Result.W (I) :=
-                 CT_Mux (Ctl, Word (Diff and Word_Mask), Result.W (I));
-               CC := Shift_Right (Diff, 2 * Word_Bits - 1) and 1;
+                 CT_Mux (Ctl, To_U64 (Diff and Word_Mask), Result.W (I));
+               CC := Shift_Right (Diff, 2 * Word_Bits - 1) and One;
             end;
          end loop;
       end;
@@ -685,21 +686,21 @@ is
          pragma Loop_Invariant (Result.Len = 2 * Len);
          declare
             AI    : constant Word := A.W (I);
-            Carry : DWord := 0;
+            Carry : DWord := U128.Zero;
          begin
             for J in 0 .. Len - 1 loop
                pragma Loop_Invariant (Result.Len = 2 * Len);
                pragma Loop_Invariant (Carry <= Word_Mask);
                declare
                   Z : constant DWord :=
-                    DWord (Result.W (I + J)) +
-                    DWord (AI) * DWord (B.W (J)) + Carry;
+                    To_U128 (Result.W (I + J)) +
+                    To_U128 (AI) * To_U128 (B.W (J)) + Carry;
                begin
-                  Result.W (I + J) := Word (Z and Word_Mask);
+                  Result.W (I + J) := To_U64 (Z and Word_Mask);
                   Carry := Shift_Right (Z, Word_Bits);
                end;
             end loop;
-            Result.W (I + Len) := Word (Carry);
+            Result.W (I + Len) := To_U64 (Carry);
          end;
       end loop;
    end Mul_Add;

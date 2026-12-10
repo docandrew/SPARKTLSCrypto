@@ -5,6 +5,7 @@
 with Interfaces;                  use Interfaces;
 with SPARKTLSCrypto.Fiat_P384;
 with SPARKTLSCrypto.P384.Fixed_Base; use SPARKTLSCrypto.P384.Fixed_Base;
+with SPARKTLSCrypto.U128;         use SPARKTLSCrypto.U128;
 
 package body SPARKTLSCrypto.P384.Point with
    SPARK_Mode => On
@@ -324,7 +325,7 @@ is
       Res     : array (0 .. 6) of Unsigned_64 := (others => 0);
       R64     : Unsigned_64;
       Carry   : Unsigned_64 := 0;
-      Prod    : Unsigned_128;
+      Prod    : Uint128;
       LB      : constant Byte_Seq (0 .. 47) := Blind (8 .. 55);
       LE      : Byte_Seq (0 .. 47);
       Lam_Raw : P384_FE;
@@ -341,10 +342,10 @@ is
 
       --  Res := K + R64 * N (7 limbs = 56 bytes, < 2^448)
       for I in 0 .. 5 loop
-         Prod := Unsigned_128 (N_Limbs (I)) * Unsigned_128 (R64)
-                 + Unsigned_128 (KL (I)) + Unsigned_128 (Carry);
-         Res (I) := Unsigned_64 (Prod and 16#FFFF_FFFF_FFFF_FFFF#);
-         Carry   := Unsigned_64 (Shift_Right (Prod, 64));
+         Prod := To_U128 (N_Limbs (I)) * To_U128 (R64)
+                 + To_U128 (KL (I)) + To_U128 (Carry);
+         Res (I) := To_U64 (Prod);
+         Carry   := To_U64 (Shift_Right (Prod, 64));
       end loop;
       Res (6) := Carry;
 
@@ -370,7 +371,7 @@ is
       Res := (others => 0);
       R64 := 0;
       Carry := 0;
-      Prod := 0;
+      Prod := Zero;
       SPARKNaCl.Sanitize (LE);
       Sanitize_FE (Lam_Raw);
       pragma Inspection_Point (KL, Res, R64, Carry, Prod);
