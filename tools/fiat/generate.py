@@ -84,6 +84,8 @@ HEADER = '''--  SPARKTLSCrypto {pkg} -- faithful port of fiat-crypto {cfile}
 --  shuffling with semantics identical to an obvious loop. Same choice as
 --  Fiat_P256.
 
+with SPARKTLSCrypto.U128; use SPARKTLSCrypto.U128;
+
 package body SPARKTLSCrypto.{pkg} with
    SPARK_Mode => On
 is
@@ -148,10 +150,10 @@ is
    with Inline,
         Post => True
    is
-      X : constant Unsigned_128 := Unsigned_128 (Arg1) * Unsigned_128 (Arg2);
+      X : constant Uint128 := To_U128 (Arg1) * To_U128 (Arg2);
    begin
-      Out1 := Unsigned_64 (X and 16#FFFF_FFFF_FFFF_FFFF#);
-      Out2 := Unsigned_64 (Shift_Right (X, 64));
+      Out1 := To_U64 (X);
+      Out2 := To_U64 (Shift_Right (X, 64));
    end Mulx_U64;
 
    procedure Cmovznz_U64
