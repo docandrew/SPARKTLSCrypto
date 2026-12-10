@@ -27,6 +27,10 @@ is
 
 private
 
+   pragma Compile_Time_Error
+     (Unsigned_128'Size /= 128,
+      "Native U128 requires 128-bit storage; set SPARKTLSCRYPTO_U128=emulated");
+
    type Uint128 is record
       V : Unsigned_128;
    end record;
