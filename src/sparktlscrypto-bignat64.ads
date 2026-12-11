@@ -1,5 +1,6 @@
-with Interfaces; use Interfaces;
-with SPARKNaCl;  use SPARKNaCl;
+with Interfaces;          use Interfaces;
+with SPARKNaCl;           use SPARKNaCl;
+with SPARKTLSCrypto.U128;
 
 --  64-bit-limb multi-precision arithmetic for RSA.
 --
@@ -25,7 +26,7 @@ is
    Max_Bits  : constant := Max_Words * 64;
 
    subtype Word is Unsigned_64;
-   subtype DWord is Unsigned_128;
+   subtype DWord is SPARKTLSCrypto.U128.Uint128;
 
    Word_Bits : constant := 64;
    Word_Bytes : constant := 8;
@@ -38,7 +39,7 @@ is
    --  bit of W; the shift form is exact. Same truth value, same cost.
    function Top_Bit_Set (W : Word) return Boolean is
      (Shift_Right (W, Word_Bits - 1) = 1);
-   Word_Mask : constant DWord := DWord (Word'Last);
+   Word_Mask : constant DWord := SPARKTLSCrypto.U128.Mask64;
 
    subtype Word_Count is Natural range 0 .. Max_Words;
    type Word_Array is array (Natural range 0 .. Max_Words - 1) of Word;

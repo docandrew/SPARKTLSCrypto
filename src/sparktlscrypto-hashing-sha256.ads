@@ -10,8 +10,7 @@ with Interfaces;
 with SPARKNaCl; use SPARKNaCl;
 
 package SPARKTLSCrypto.Hashing.SHA256 with
-   SPARK_Mode => On,
-   Elaborate_Body
+   SPARK_Mode => On
 is
    subtype Digest is Bytes_32;
 

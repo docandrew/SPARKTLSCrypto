@@ -7,6 +7,7 @@ cd "$ROOT/tests/smoke"
 export ALR_NON_INTERACTIVE=1
 export NO_COLOR=1
 
-echo "== smoke tests =="
+echo "== smoke tests (asm=${SPARKTLSCRYPTO_ASM:-enabled} u128=${SPARKTLSCRYPTO_U128:-native}) =="
+rm -rf obj bin
 alr -n --no-tty build
 bin/smoke_tests

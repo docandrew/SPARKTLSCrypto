@@ -25,7 +25,8 @@ else
   export SPARKTLSCRYPTO_ASM=assume_bmi2_adx
 fi
 
-echo "Rebuilding library + timing harnesses in ctgrind mode..."
+echo "Rebuilding library + timing harnesses in ctgrind mode (asm=$SPARKTLSCRYPTO_ASM u128=${SPARKTLSCRYPTO_U128:-native})..."
+rm -rf "$DIR/obj" "$DIR/bin"
 build_log="$(mktemp)"
 (
   cd "$DIR" &&
@@ -181,7 +182,7 @@ echo "Restoring optimize build..."
 restore_log="$(mktemp)"
 (
   cd "$ROOT" &&
-  SPARKTLSCRYPTO_ASM=enabled SPARKTLSCRYPTO_BUILD_MODE=optimize alr -n --no-tty build >"$restore_log" 2>&1
+  SPARKTLSCRYPTO_ASM=enabled SPARKTLSCRYPTO_U128=native SPARKTLSCRYPTO_BUILD_MODE=optimize alr -n --no-tty build >"$restore_log" 2>&1
 )
 restore_status=$?
 if [ "$restore_status" -ne 0 ]; then

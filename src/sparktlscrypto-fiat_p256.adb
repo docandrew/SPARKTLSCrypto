@@ -10,6 +10,7 @@
 with Interfaces; use Interfaces;
 with SPARKTLSCrypto.CPU;
 with SPARKTLSCrypto.BigNat64_ADX;
+with SPARKTLSCrypto.U128; use SPARKTLSCrypto.U128;
 
 package body SPARKTLSCrypto.Fiat_P256 with
    SPARK_Mode => On
@@ -76,10 +77,10 @@ is
       Arg2 :     Unsigned_64)
    with Inline
    is
-      X : constant Unsigned_128 := Unsigned_128 (Arg1) * Unsigned_128 (Arg2);
+      X : constant Uint128 := To_U128 (Arg1) * To_U128 (Arg2);
    begin
-      Out1 := Unsigned_64 (X and 16#FFFF_FFFF_FFFF_FFFF#);
-      Out2 := Unsigned_64 (Shift_Right (X, 64));
+      Out1 := To_U64 (X);
+      Out2 := To_U64 (Shift_Right (X, 64));
    end Mulx_U64;
 
    procedure Cmovznz_U64
@@ -94,8 +95,6 @@ is
    begin
       Out1 := (Mask and Arg3) or ((not Mask) and Arg2);
    end Cmovznz_U64;
-
-   Mask64 : constant Unsigned_128 := 16#FFFF_FFFF_FFFF_FFFF#;
 
 
 function Mul_Portable (Arg1, Arg2 : FE) return FE is
@@ -650,10 +649,11 @@ begin
 
    --  addcarryx_u64(&x26, &x27, x25, (x15 + (x13 + (x9 + x5))), x22)
    declare
-      T_26 : constant Unsigned_128 := Unsigned_128 (x25) + Unsigned_128 (x15 + (x13 + (x9 + x5))) + Unsigned_128 (x22);
+      T_26 : constant Uint128 :=
+        To_U128 (x25) + To_U128 (x15 + (x13 + (x9 + x5))) + To_U128 (x22);
    begin
-      x26 := Unsigned_64 (T_26 and 16#FFFF_FFFF_FFFF_FFFF#);
-      x27 := Unsigned_64 (Shift_Right (T_26, 64));
+      x26 := To_U64 (T_26);
+      x27 := To_U64 (Shift_Right (T_26, 64));
    end;
 
    --  addcarryx_u64(&x28, &x29, x27, x2, (x23 + x19))
