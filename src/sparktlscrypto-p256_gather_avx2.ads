@@ -10,6 +10,7 @@
 --  reference, and the smoke tests compare the two on every window and
 --  magnitude. The body is SPARK_Mode Off (inline assembly).
 
+with SPARKTLSCrypto.CPU;
 with SPARKTLSCrypto.P256.Fixed_Base; use SPARKTLSCrypto.P256.Fixed_Base;
 with Interfaces;                     use Interfaces;
 
@@ -20,7 +21,7 @@ is
      (Dst : out Affine_Mont;
       Row : in  Window_Row;
       Mag : in  Unsigned_32)
-   with Pre => Mag <= 64,
+   with Pre => SPARKTLSCrypto.CPU.Has_AVX2 and then Mag <= 64,
         Always_Terminates;
 
 end SPARKTLSCrypto.P256_Gather_AVX2;

@@ -54,3 +54,5 @@ jobs:
 
       - name: Constant-time ctgrind checks
         run: nix develop --command bash ci/timing.sh ctgrind
+      - name: Constant-time ctgrind checks (portable + emulated U128)
+        run: CTGRIND_PORTABLE=1 SPARKTLSCRYPTO_U128=emulated nix develop --command bash ci/timing.sh ctgrind

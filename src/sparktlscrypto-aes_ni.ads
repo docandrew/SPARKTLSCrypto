@@ -30,14 +30,16 @@ is
    procedure Cipher_128
      (Output     :    out Bytes_16;
       Input      : in     Bytes_16;
-      Round_Keys : in     SPARKNaCl.AES.AES128_Round_Keys);
+      Round_Keys : in     SPARKNaCl.AES.AES128_Round_Keys)
+   with Pre => Has_AESNI;
 
    --  Hardware AES-256 block encrypt.
    --  Uses 13× AESENC + 1× AESENCLAST.
    procedure Cipher_256
      (Output     :    out Bytes_16;
       Input      : in     Bytes_16;
-      Round_Keys : in     SPARKNaCl.AES.AES256_Round_Keys);
+      Round_Keys : in     SPARKNaCl.AES.AES256_Round_Keys)
+   with Pre => Has_AESNI;
 
    ----------------------------------------------------------------------------
    --  Pre-byteswapped round-key fast paths
@@ -60,21 +62,25 @@ is
 
    procedure Pre_Swap_RKs_128
      (Source : in     SPARKNaCl.AES.AES128_Round_Keys;
-      Dest   :    out Pre_Swapped_RKs_128);
+      Dest   :    out Pre_Swapped_RKs_128)
+   with Pre => Has_AESNI;
 
    procedure Pre_Swap_RKs_256
      (Source : in     SPARKNaCl.AES.AES256_Round_Keys;
-      Dest   :    out Pre_Swapped_RKs_256);
+      Dest   :    out Pre_Swapped_RKs_256)
+   with Pre => Has_AESNI;
 
    procedure Cipher_128_PreSw
      (Output     :    out Bytes_16;
       Input      : in     Bytes_16;
-      Pre_RK     : in     Pre_Swapped_RKs_128);
+      Pre_RK     : in     Pre_Swapped_RKs_128)
+   with Pre => Has_AESNI;
 
    procedure Cipher_256_PreSw
      (Output     :    out Bytes_16;
       Input      : in     Bytes_16;
-      Pre_RK     : in     Pre_Swapped_RKs_256);
+      Pre_RK     : in     Pre_Swapped_RKs_256)
+   with Pre => Has_AESNI;
 
    ----------------------------------------------------------------------------
    --  4-way pipelined block encrypt
@@ -90,12 +96,14 @@ is
    procedure Cipher_4x_128_PreSw
      (Output : out Bytes_64;
       Input  : in     Bytes_64;
-      Pre_RK : in     Pre_Swapped_RKs_128);
+      Pre_RK : in     Pre_Swapped_RKs_128)
+   with Pre => Has_AESNI;
 
    procedure Cipher_4x_256_PreSw
      (Output : out Bytes_64;
       Input  : in     Bytes_64;
-      Pre_RK : in     Pre_Swapped_RKs_256);
+      Pre_RK : in     Pre_Swapped_RKs_256)
+   with Pre => Has_AESNI;
 
    ----------------------------------------------------------------------------
    --  Fused 4-block CTR-mode encrypt: keystream + XOR in one asm.
@@ -110,13 +118,13 @@ is
      (Buf     : in out Byte_Seq;
       Counter : in     Bytes_64;
       Pre_RK  : in     Pre_Swapped_RKs_128)
-   with Pre => Buf'Length = 64;
+   with Pre => Has_AESNI and then Buf'Length = 64;
 
    procedure Cipher_4x_256_PreSw_XOR
      (Buf     : in out Byte_Seq;
       Counter : in     Bytes_64;
       Pre_RK  : in     Pre_Swapped_RKs_256)
-   with Pre => Buf'Length = 64;
+   with Pre => Has_AESNI and then Buf'Length = 64;
 
    ----------------------------------------------------------------------------
    --  Fully fused AES-GCM stripe (Step 4)
@@ -138,7 +146,7 @@ is
       Counter  : in     Bytes_64;          -- 4 prebuilt CTR blocks
       Pre_RK   : in     Pre_Swapped_RKs_128;
       H_Powers : in     Pre_H_Powers)
-   with Pre => Buf'Length = 64;
+   with Pre => Has_AESNI and then Buf'Length = 64;
 
    procedure Encrypt_GCM_Stripe_4_256
      (Buf      : in out Byte_Seq;
@@ -146,7 +154,7 @@ is
       Counter  : in     Bytes_64;
       Pre_RK   : in     Pre_Swapped_RKs_256;
       H_Powers : in     Pre_H_Powers)
-   with Pre => Buf'Length = 64;
+   with Pre => Has_AESNI and then Buf'Length = 64;
 
    ----------------------------------------------------------------------------
    --  2-stripe pipelined AEAD (Step 6)
@@ -176,7 +184,7 @@ is
       Counter   : in     Bytes_64;
       Pre_RK    : in     Pre_Swapped_RKs_128;
       H_Powers  : in     Pre_H_Powers)
-   with Pre => Buf'Length = 128;
+   with Pre => Has_AESNI and then Buf'Length = 128;
 
    procedure Encrypt_GHASH_Pipelined_4_256
      (Buf       : in out Byte_Seq;
@@ -184,7 +192,7 @@ is
       Counter   : in     Bytes_64;
       Pre_RK    : in     Pre_Swapped_RKs_256;
       H_Powers  : in     Pre_H_Powers)
-   with Pre => Buf'Length = 128;
+   with Pre => Has_AESNI and then Buf'Length = 128;
 
    ----------------------------------------------------------------------------
    --  Vectorized 4-block counter generation
@@ -203,7 +211,8 @@ is
    --  with a tiny PSHUFB+PADDD sequence (~10 cycles vs ~150 in Ada).
    procedure Build_Ctr_Block_4
      (CB      : in out Bytes_16;
-      Counter :    out Bytes_64);
+      Counter :    out Bytes_64)
+   with Pre => Has_AESNI;
 
    ----------------------------------------------------------------------------
    --  Stitched 4-block AES-GCM decryption
@@ -225,7 +234,7 @@ is
       CB       : in out Bytes_16;          -- next counter block
       Pre_RK   : in     Pre_Swapped_RKs_128;
       H_Powers : in     Pre_H_Powers)
-   with Pre => Buf'Length = 64;
+   with Pre => Has_AESNI and then Buf'Length = 64;
 
    procedure Decrypt_GCM_Stripe_4_256
      (Buf      : in out Byte_Seq;
@@ -233,7 +242,7 @@ is
       CB       : in out Bytes_16;
       Pre_RK   : in     Pre_Swapped_RKs_256;
       H_Powers : in     Pre_H_Powers)
-   with Pre => Buf'Length = 64;
+   with Pre => Has_AESNI and then Buf'Length = 64;
 
    ----------------------------------------------------------------------------
    --  Branch-free masking of a whole buffer

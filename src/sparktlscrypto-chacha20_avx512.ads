@@ -26,6 +26,7 @@ is
      (Buf     : in out Byte_Seq;
       K       : in     Bytes_32;
       N       : in     Bytes_12;
-      Counter : in     Unsigned_32);
+      Counter : in     Unsigned_32)
+   with Pre => Has_AVX512_ChaCha20;
 
 end SPARKTLSCrypto.ChaCha20_AVX512;

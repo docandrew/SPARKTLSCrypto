@@ -21,6 +21,7 @@
 --  stated, not proved: the assembly has fixed-count loops only.
 
 with SPARKTLSCrypto.BigNat64; use SPARKTLSCrypto.BigNat64;
+with SPARKTLSCrypto.CPU;
 with SPARKTLSCrypto.Fiat_P256;
 
 package SPARKTLSCrypto.BigNat64_ADX with
@@ -34,8 +35,9 @@ is
       A, B   : in  Big_Nat;
       M      : in  Big_Nat;
       M0I    : in  Word)
-   with Pre  => A.Len = M.Len and B.Len = M.Len
-                and M.Len > 0 and M.Len mod 4 = 0,
+   with Pre  => SPARKTLSCrypto.CPU.Has_BMI2_ADX
+                and then (A.Len = M.Len and B.Len = M.Len
+                          and M.Len > 0 and M.Len mod 4 = 0),
         Post => Result.Len = M.Len,
         Always_Terminates;
 
@@ -45,7 +47,8 @@ is
       A      : in  Big_Nat;
       M      : in  Big_Nat;
       M0I    : in  Word)
-   with Pre  => A.Len = M.Len and M.Len > 0 and M.Len mod 4 = 0,
+   with Pre  => SPARKTLSCrypto.CPU.Has_BMI2_ADX
+                and then (A.Len = M.Len and M.Len > 0 and M.Len mod 4 = 0),
         Post => Result.Len = M.Len,
         Always_Terminates;
 
@@ -55,7 +58,8 @@ is
    procedure Mont_Mul_P256
      (R    : out SPARKTLSCrypto.Fiat_P256.FE;
       A, B : in  SPARKTLSCrypto.Fiat_P256.FE)
-   with Inline, Always_Terminates;
+   with Pre => SPARKTLSCrypto.CPU.Has_BMI2_ADX,
+        Inline, Always_Terminates;
 
    --  Four-limb Montgomery multiply for any odd 256-bit modulus M with its
    --  top bit set, R = 2^256, M0I = -M^-1 mod 2^64, inputs below M, result
@@ -66,6 +70,7 @@ is
       A, B : in  Limbs_4;
       M    : in  Limbs_4;
       M0I  : in  Word)
-   with Always_Terminates;
+   with Pre => SPARKTLSCrypto.CPU.Has_BMI2_ADX,
+        Always_Terminates;
 
 end SPARKTLSCrypto.BigNat64_ADX;
