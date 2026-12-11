@@ -38,12 +38,14 @@ is
    procedure Cipher_16x_128_VAES
      (Output : out Bytes_256;
       Input  : in     Bytes_256;
-      Pre_RK : in     SPARKTLSCrypto.AES_NI.Pre_Swapped_RKs_128);
+      Pre_RK : in     SPARKTLSCrypto.AES_NI.Pre_Swapped_RKs_128)
+   with Pre => Has_AVX512_AES_GCM;
 
    procedure Cipher_16x_256_VAES
      (Output : out Bytes_256;
       Input  : in     Bytes_256;
-      Pre_RK : in     SPARKTLSCrypto.AES_NI.Pre_Swapped_RKs_256);
+      Pre_RK : in     SPARKTLSCrypto.AES_NI.Pre_Swapped_RKs_256)
+   with Pre => Has_AVX512_AES_GCM;
 
    ----------------------------------------------------------------------------
    --  16-block counter generation (analogous to Build_Ctr_Block_4)
@@ -53,7 +55,8 @@ is
    --  into Counter, advancing CB by 16. ~12 cycles inside zmm asm.
    procedure Build_Ctr_Block_16
      (CB      : in out Bytes_16;
-      Counter :    out Bytes_256);
+      Counter :    out Bytes_256)
+   with Pre => Has_AVX512_AES_GCM;
 
    ----------------------------------------------------------------------------
    --  16-block fused CTR-encrypt + XOR
@@ -64,13 +67,13 @@ is
      (Buf     : in out Byte_Seq;        -- 256 bytes in/out
       Counter : in     Bytes_256;       -- 16 prebuilt counter blocks
       Pre_RK  : in     SPARKTLSCrypto.AES_NI.Pre_Swapped_RKs_128)
-   with Pre => Buf'Length = 256;
+   with Pre => Has_AVX512_AES_GCM and then Buf'Length = 256;
 
    procedure Cipher_16x_256_VAES_XOR
      (Buf     : in out Byte_Seq;
       Counter : in     Bytes_256;
       Pre_RK  : in     SPARKTLSCrypto.AES_NI.Pre_Swapped_RKs_256)
-   with Pre => Buf'Length = 256;
+   with Pre => Has_AVX512_AES_GCM and then Buf'Length = 256;
 
    ----------------------------------------------------------------------------
    --  16-block aggregated GHASH on zmm (VPCLMULQDQ)
@@ -85,7 +88,8 @@ is
 
    procedure Compute_H_Powers_16
      (H        : in     Bytes_16;
-      H_Powers :    out Pre_H_Powers_16);
+      H_Powers :    out Pre_H_Powers_16)
+   with Pre => Has_AVX512_AES_GCM;
 
    --  S := ((S ^ B0) * H^16) ^ (B1 * H^15) ^ ... ^ (B15 * H)
    --  Performs 16 lane-parallel multiplies (16 vpclmulqdq instructions
@@ -94,7 +98,7 @@ is
      (S        : in out Bytes_16;
       Blocks   : in     Byte_Seq;       --  exactly 256 bytes
       H_Powers : in     Pre_H_Powers_16)
-   with Pre => Blocks'Length = 256;
+   with Pre => Has_AVX512_AES_GCM and then Blocks'Length = 256;
 
    --  Equivalent to Cipher_16x_*_VAES_XOR followed by GHASH_16_Blocks,
    --  retaining ciphertext in registers between the two phases.
@@ -104,7 +108,7 @@ is
       Counter  : in     Bytes_256;
       Pre_RK   : in     AES_NI.Pre_Swapped_RKs_128;
       H_Powers : in     Pre_H_Powers_16)
-   with Pre => Buf'Length = 256;
+   with Pre => Has_AVX512_AES_GCM and then Buf'Length = 256;
 
    procedure Encrypt_GCM_Stripe_16_256
      (Buf      : in out Byte_Seq;
@@ -112,7 +116,7 @@ is
       Counter  : in     Bytes_256;
       Pre_RK   : in     AES_NI.Pre_Swapped_RKs_256;
       H_Powers : in     Pre_H_Powers_16)
-   with Pre => Buf'Length = 256;
+   with Pre => Has_AVX512_AES_GCM and then Buf'Length = 256;
 
    --  Stitched sixteen-block decryption of one 256-byte stripe in place:
    --  the ciphertext is folded into S (aggregated over H^16 .. H, one
@@ -127,7 +131,7 @@ is
       CB       : in out Bytes_16;
       Pre_RK   : in     AES_NI.Pre_Swapped_RKs_128;
       H_Powers : in     Pre_H_Powers_16)
-   with Pre => Buf'Length = 256;
+   with Pre => Has_AVX512_AES_GCM and then Buf'Length = 256;
 
    procedure Decrypt_GCM_Stripe_16_256
      (Buf      : in out Byte_Seq;
@@ -135,7 +139,7 @@ is
       CB       : in out Bytes_16;
       Pre_RK   : in     AES_NI.Pre_Swapped_RKs_256;
       H_Powers : in     Pre_H_Powers_16)
-   with Pre => Buf'Length = 256;
+   with Pre => Has_AVX512_AES_GCM and then Buf'Length = 256;
 
    --  Thirty-two blocks (eight zmm registers) per stripe: enough AES
    --  operations in flight to cover the VAES latency on CPUs that issue
@@ -150,7 +154,7 @@ is
       CB       : in out Bytes_16;
       Pre_RK   : in     AES_NI.Pre_Swapped_RKs_128;
       H_Powers : in     Pre_H_Powers_32)
-   with Pre => Buf'Length = 512;
+   with Pre => Has_AVX512_AES_GCM and then Buf'Length = 512;
 
    procedure Decrypt_GCM_Stripe_32_256
      (Buf      : in out Byte_Seq;
@@ -158,6 +162,6 @@ is
       CB       : in out Bytes_16;
       Pre_RK   : in     AES_NI.Pre_Swapped_RKs_256;
       H_Powers : in     Pre_H_Powers_32)
-   with Pre => Buf'Length = 512;
+   with Pre => Has_AVX512_AES_GCM and then Buf'Length = 512;
 
 end SPARKTLSCrypto.AES_GCM_AVX512;

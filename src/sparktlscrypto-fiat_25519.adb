@@ -8,6 +8,35 @@ with SPARKTLSCrypto.U128; use SPARKTLSCrypto.U128;
 package body SPARKTLSCrypto.Fiat_25519 with
    SPARK_Mode => On
 is
+   function Mul_Safe (X, Y : Unsigned_64) return Uint128
+   with Inline,
+        Pre  => X <= 16#20_0000_0000_0000#
+                and then Y <= 16#20_0000_0000_0000#,
+        Post => Mul_Safe'Result <= Make (16#0000_0400_0000_0000#, 0)
+   is
+      X_Max : constant Unsigned_64 := 16#20_0000_0000_0000# with Ghost;
+   begin
+      pragma Assert (To_U128 (X) <= To_U128 (X_Max));
+      pragma Assert (To_U128 (Y) <= To_U128 (X_Max));
+      return To_U128 (X) * To_U128 (Y);
+   end Mul_Safe;
+
+   function Mul19_Safe (X, B_Limb : Unsigned_64) return Uint128
+   with Inline,
+        Pre  => X <= 16#20_0000_0000_0000#
+                and then B_Limb <= 16#20_0000_0000_0000#,
+        Post => Mul19_Safe'Result <= Make (16#0000_4C00_0000_0000#, 0)
+   is
+      X_Max : constant Unsigned_64 := 16#20_0000_0000_0000# with Ghost;
+      Y_Max : constant Unsigned_64 := 19 * 16#20_0000_0000_0000# with Ghost;
+      Y     : constant Unsigned_64 := B_Limb * 19;
+   begin
+      pragma Assert (Y <= Y_Max);
+      pragma Assert (To_U128 (X) <= To_U128 (X_Max));
+      pragma Assert (To_U128 (Y) <= To_U128 (Y_Max));
+      return To_U128 (X) * To_U128 (Y);
+   end Mul19_Safe;
+
    procedure Lemma_Reduced_Is_Mul_Safe (F : FE) is
    begin
       for I in 0 .. 4 loop
@@ -45,36 +74,44 @@ is
       x44                      : Unsigned_64;
       x45, x46, x47            : Unsigned_64;
       x48                      : Unsigned_64;
-      x49, x50                 : Unsigned_64;
+      x50, x49                 : Unsigned_64;
       x51                      : Unsigned_64;
       x52                      : Unsigned_64;
+      Product_Bound            : constant Uint128 :=
+        Make (16#0000_0400_0000_0000#, 0) with Ghost;
+      Product19_Bound          : constant Uint128 :=
+        Make (16#0000_4C00_0000_0000#, 0) with Ghost;
+      Four_Product_Plus_19     : constant Uint128 :=
+        Make (16#0000_5C00_0000_0000#, 0) with Ghost;
    begin
-      x1  := To_U128 (A (4)) * To_U128 (B (4) * 19);
-      x2  := To_U128 (A (4)) * To_U128 (B (3) * 19);
-      x3  := To_U128 (A (4)) * To_U128 (B (2) * 19);
-      x4  := To_U128 (A (4)) * To_U128 (B (1) * 19);
-      x5  := To_U128 (A (3)) * To_U128 (B (4) * 19);
-      x6  := To_U128 (A (3)) * To_U128 (B (3) * 19);
-      x7  := To_U128 (A (3)) * To_U128 (B (2) * 19);
-      x8  := To_U128 (A (2)) * To_U128 (B (4) * 19);
-      x9  := To_U128 (A (2)) * To_U128 (B (3) * 19);
-      x10 := To_U128 (A (1)) * To_U128 (B (4) * 19);
-      x11 := To_U128 (A (4)) * To_U128 (B (0));
-      x12 := To_U128 (A (3)) * To_U128 (B (1));
-      x13 := To_U128 (A (3)) * To_U128 (B (0));
-      x14 := To_U128 (A (2)) * To_U128 (B (2));
-      x15 := To_U128 (A (2)) * To_U128 (B (1));
-      x16 := To_U128 (A (2)) * To_U128 (B (0));
-      x17 := To_U128 (A (1)) * To_U128 (B (3));
-      x18 := To_U128 (A (1)) * To_U128 (B (2));
-      x19 := To_U128 (A (1)) * To_U128 (B (1));
-      x20 := To_U128 (A (1)) * To_U128 (B (0));
-      x21 := To_U128 (A (0)) * To_U128 (B (4));
-      x22 := To_U128 (A (0)) * To_U128 (B (3));
-      x23 := To_U128 (A (0)) * To_U128 (B (2));
-      x24 := To_U128 (A (0)) * To_U128 (B (1));
-      x25 := To_U128 (A (0)) * To_U128 (B (0));
+      x1  := Mul19_Safe (A (4), B (4));
+      x2  := Mul19_Safe (A (4), B (3));
+      x3  := Mul19_Safe (A (4), B (2));
+      x4  := Mul19_Safe (A (4), B (1));
+      x5  := Mul19_Safe (A (3), B (4));
+      x6  := Mul19_Safe (A (3), B (3));
+      x7  := Mul19_Safe (A (3), B (2));
+      x8  := Mul19_Safe (A (2), B (4));
+      x9  := Mul19_Safe (A (2), B (3));
+      x10 := Mul19_Safe (A (1), B (4));
+      x11 := Mul_Safe (A (4), B (0));
+      x12 := Mul_Safe (A (3), B (1));
+      x13 := Mul_Safe (A (3), B (0));
+      x14 := Mul_Safe (A (2), B (2));
+      x15 := Mul_Safe (A (2), B (1));
+      x16 := Mul_Safe (A (2), B (0));
+      x17 := Mul_Safe (A (1), B (3));
+      x18 := Mul_Safe (A (1), B (2));
+      x19 := Mul_Safe (A (1), B (1));
+      x20 := Mul_Safe (A (1), B (0));
+      x21 := Mul_Safe (A (0), B (4));
+      x22 := Mul_Safe (A (0), B (3));
+      x23 := Mul_Safe (A (0), B (2));
+      x24 := Mul_Safe (A (0), B (1));
+      x25 := Mul_Safe (A (0), B (0));
       x26 := x25 + (x10 + (x9 + (x7 + x4)));
+      pragma Assert (x26 <= Make (16#0001_3400_0000_0000#, 0));
+      Lemma_Shift_Right_Bound (x26, 16#0001_3400_0000_0000#, 0, 51);
       pragma Assert (Shift_Right (x26, 51) <= To_U128 (Unsigned_64'Last));
       x27 := To_U64 (Shift_Right (x26, 51));
       pragma Assert (x27 <= 2_774_217_370_460_225_536);
@@ -83,22 +120,63 @@ is
       x30 := x22 + (x18 + (x15 + (x13 + x1)));
       x31 := x23 + (x19 + (x16 + (x5 + x2)));
       x32 := x24 + (x20 + (x8 + (x6 + x3)));
+      pragma Assert (x1 <= Product19_Bound);
+      pragma Assert (x13 <= Product_Bound);
+      pragma Assert (x15 <= Product_Bound);
+      pragma Assert (x18 <= Product_Bound);
+      pragma Assert (x22 <= Product_Bound);
+      pragma Assert (x30 <= Four_Product_Plus_19);
+      pragma Assert (x2 <= Product19_Bound);
+      pragma Assert (x3 <= Product19_Bound);
+      pragma Assert (x5 <= Product19_Bound);
+      pragma Assert (x6 <= Product19_Bound);
+      pragma Assert (x8 <= Product19_Bound);
+      pragma Assert (x16 <= Product_Bound);
+      pragma Assert (x19 <= Product_Bound);
+      pragma Assert (x20 <= Product_Bound);
+      pragma Assert (x23 <= Product_Bound);
+      pragma Assert (x24 <= Product_Bound);
+      pragma Assert (x21 + (x17 + (x14 + (x12 + x11))) <=
+                       Make (16#0000_6400_0000_0000#, 0));
+      pragma Assert (x23 + (x19 + (x16 + (x5 + x2))) <=
+                       Make (16#0001_7C00_0000_0000#, 0));
+      pragma Assert (x24 + (x20 + (x8 + (x6 + x3))) <=
+                       Make (16#0001_7C00_0000_0000#, 0));
+      pragma Assert (x29 <= Make (16#0000_6400_0000_0000#, 0));
+      pragma Assert (x31 <= Make (16#0001_7C00_0000_0000#, 0));
+      pragma Assert (x32 <= Make (16#0001_7C00_0000_0000#, 0));
       x33 := To_U128 (x27) + x32;
+      pragma Assert
+        (x33 <= Make (16#0001_7C00_0000_0000#, 16#2680_0000_0000_0000#));
+      Lemma_Shift_Right_Bound
+        (x33, 16#0001_7C00_0000_0000#, 16#2680_0000_0000_0000#, 51);
       pragma Assert (Shift_Right (x33, 51) <= To_U128 (Unsigned_64'Last));
       x34 := To_U64 (Shift_Right (x33, 51));
       pragma Assert (x34 <= 3_422_735_716_801_578_192);
       x35 := To_U64 (x33) and Mask51;
       x36 := To_U128 (x34) + x31;
+      pragma Assert
+        (x36 <= Make (16#0001_7C00_0000_0000#, 16#2F80_0000_0000_04D0#));
+      Lemma_Shift_Right_Bound
+        (x36, 16#0001_7C00_0000_0000#, 16#2F80_0000_0000_04D0#, 51);
       pragma Assert (Shift_Right (x36, 51) <= To_U128 (Unsigned_64'Last));
       x37 := To_U64 (Shift_Right (x36, 51));
       pragma Assert (x37 <= 3_422_735_716_801_578_480);
       x38 := To_U64 (x36) and Mask51;
       x39 := To_U128 (x37) + x30;
+      pragma Assert
+        (x39 <= Make (16#0000_5C00_0000_0000#, 16#2F80_0000_0000_05F0#));
+      Lemma_Shift_Right_Bound
+        (x39, 16#0000_5C00_0000_0000#, 16#2F80_0000_0000_05F0#, 51);
       pragma Assert (Shift_Right (x39, 51) <= To_U128 (Unsigned_64'Last));
       x40 := To_U64 (Shift_Right (x39, 51));
       pragma Assert (x40 <= 970_762_751_257_677_177);
       x41 := To_U64 (x39) and Mask51;
       x42 := To_U128 (x40) + x29;
+      pragma Assert
+        (x42 <= Make (16#0000_6400_0000_1FFF#, 16#FFFF_FFFF_FFFF_FFFF#));
+      Lemma_Shift_Right_Bound
+        (x42, 16#0000_6400_0000_1FFF#, 16#FFFF_FFFF_FFFF_FFFF#, 51);
       pragma Assert (Shift_Right (x42, 51) <= To_U128 (Unsigned_64'Last));
       x43 := To_U64 (Shift_Right (x42, 51));
       pragma Assert (x43 <= 900_719_925_541_208_063);

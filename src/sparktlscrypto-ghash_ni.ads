@@ -35,7 +35,8 @@ is
    --  Hardware GF(2^128) multiplication: Z = X * Y mod P(x).
    --  X, Y, Z stored in NIST GHASH byte order (byte 0 holds the
    --  highest-degree coefficients).
-   function GF128_Mul (X : Bytes_16; Y : Bytes_16) return Bytes_16;
+   function GF128_Mul (X : Bytes_16; Y : Bytes_16) return Bytes_16
+     with Pre => Has_PCLMULQDQ;
 
    ----------------------------------------------------------------------------
    --  Aggregated 4-block GHASH ("Algorithm 5" from Gueron's paper)
@@ -54,7 +55,8 @@ is
 
    procedure Compute_H_Powers
      (H        : in     Bytes_16;
-      H_Powers :    out Pre_H_Powers);
+      H_Powers :    out Pre_H_Powers)
+     with Pre => Has_PCLMULQDQ;
 
    --  S := ((S ^ B0) * H^4) ^ (B1 * H^3) ^ (B2 * H^2) ^ (B3 * H)
    --  Blocks must contain exactly 64 bytes (4 ciphertext blocks).
@@ -62,6 +64,6 @@ is
      (S        : in out Bytes_16;
       Blocks   : in     Byte_Seq;
       H_Powers : in     Pre_H_Powers)
-   with Pre => Blocks'Length = 64;
+   with Pre => Has_PCLMULQDQ and then Blocks'Length = 64;
 
 end SPARKTLSCrypto.GHASH_NI;

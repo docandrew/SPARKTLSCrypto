@@ -1,5 +1,7 @@
 with SPARKNaCl;     use SPARKNaCl;
 with SPARKNaCl.AES;
+private with SPARKTLSCrypto.AES_NI;
+private with SPARKTLSCrypto.GHASH_NI;
 
 --  AES-GCM Authenticated Encryption with Associated Data
 --
@@ -257,5 +259,7 @@ private
    Unprepared_Key : constant Prepared_Key := (others => <>);
 
    function Is_Prepared (Context : Prepared_Key) return Boolean
-   is (Context.Ready);
+   is (Context.Ready
+       and then (if Context.Hardware then
+                    AES_NI.Has_AESNI and then GHASH_NI.Has_PCLMULQDQ));
 end SPARKTLSCrypto.AES_GCM;

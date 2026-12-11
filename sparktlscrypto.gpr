@@ -17,36 +17,15 @@ project SPARKTLSCrypto is
    type U128_Kind is ("native", "emulated");
    U128_Mode : U128_Kind := External ("SPARKTLSCRYPTO_U128", "native");
 
-   U128_Excluded := ();
-   case U128_Mode is
-      when "emulated" =>
-         U128_Excluded :=
-           ("sparktlscrypto-u128__native.ads",
-            "sparktlscrypto-u128__native.adb");
-      when "native" =>
-         U128_Excluded :=
-           ("sparktlscrypto-u128__emulated.ads",
-            "sparktlscrypto-u128__emulated.adb");
-   end case;
-
    case Asm_Mode is
       when "disabled" =>
-         for Source_Dirs use ("src", "src/portable", "src/u128", "src/tiers/disabled");
-         for Excluded_Source_Files use
-           ("sparktlscrypto-cpu.adb",
-            "sparktlscrypto-aes_ni.adb",
-            "sparktlscrypto-aes_gcm_avx2.adb",
-            "sparktlscrypto-aes_gcm_avx512.adb",
-            "sparktlscrypto-bignat64_adx.adb",
-            "sparktlscrypto-chacha20_avx512.adb",
-            "sparktlscrypto-ghash_ni.adb",
-            "sparktlscrypto-p256_gather_avx2.adb",
-            "sparktlscrypto-poly1305_avx512.adb",
-            "sparktlscrypto-poly1305_avx512_ifma.adb",
-            "sparktlscrypto-hashing-sha256.adb") & U128_Excluded;
+         for Source_Dirs use
+           ("src", "src/arch/portable", "src/u128/" & U128_Mode,
+            "src/tiers/disabled");
       when others =>
-         for Source_Dirs use ("src", "src/u128", "src/tiers/" & Asm_Mode);
-         for Excluded_Source_Files use U128_Excluded;
+         for Source_Dirs use
+           ("src", "src/arch/x86_64", "src/u128/" & U128_Mode,
+            "src/tiers/" & Asm_Mode);
    end case;
 
    --  The tier variants share basenames (Tier_Config), so each Asm_Mode /
@@ -68,33 +47,6 @@ project SPARKTLSCrypto is
    for Object_Dir use "obj" & Dir_Suffix;
    for Create_Missing_Dirs use "True";
    for Library_Dir use "lib" & Dir_Suffix;
-
-   package Naming is
-      case Asm_Mode is
-         when "disabled" =>
-            for Body ("SPARKTLSCrypto.CPU")                  use "sparktlscrypto-cpu__portable.adb";
-            for Body ("SPARKTLSCrypto.AES_NI")               use "sparktlscrypto-aes_ni__portable.adb";
-            for Body ("SPARKTLSCrypto.AES_GCM_AVX2")         use "sparktlscrypto-aes_gcm_avx2__portable.adb";
-            for Body ("SPARKTLSCrypto.AES_GCM_AVX512")       use "sparktlscrypto-aes_gcm_avx512__portable.adb";
-            for Body ("SPARKTLSCrypto.BigNat64_ADX")         use "sparktlscrypto-bignat64_adx__portable.adb";
-            for Body ("SPARKTLSCrypto.ChaCha20_AVX512")      use "sparktlscrypto-chacha20_avx512__portable.adb";
-            for Body ("SPARKTLSCrypto.GHASH_NI")             use "sparktlscrypto-ghash_ni__portable.adb";
-            for Body ("SPARKTLSCrypto.P256_Gather_AVX2")     use "sparktlscrypto-p256_gather_avx2__portable.adb";
-            for Body ("SPARKTLSCrypto.Poly1305_AVX512")      use "sparktlscrypto-poly1305_avx512__portable.adb";
-            for Body ("SPARKTLSCrypto.Poly1305_AVX512_IFMA") use "sparktlscrypto-poly1305_avx512_ifma__portable.adb";
-            for Body ("SPARKTLSCrypto.Hashing.SHA256")       use "sparktlscrypto-hashing-sha256__portable.adb";
-         when others =>
-            null;
-      end case;
-      case U128_Mode is
-         when "emulated" =>
-            for Spec ("SPARKTLSCrypto.U128") use "sparktlscrypto-u128__emulated.ads";
-            for Body ("SPARKTLSCrypto.U128") use "sparktlscrypto-u128__emulated.adb";
-         when "native" =>
-            for Spec ("SPARKTLSCrypto.U128") use "sparktlscrypto-u128__native.ads";
-            for Body ("SPARKTLSCrypto.U128") use "sparktlscrypto-u128__native.adb";
-      end case;
-   end Naming;
 
    type Library_Type_Type is ("relocatable", "static", "static-pic");
    Library_Type : Library_Type_Type :=

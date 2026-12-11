@@ -38,6 +38,6 @@ is
      (Output :    out Bytes_16;
       M      : in     Byte_Seq;
       K      : in     SPARKNaCl.MAC.Poly_1305_Key)
-   with Pre => M'Last < N32'Last;
+   with Pre => Has_AVX512_Poly1305 and then M'Last < N32'Last;
 
 end SPARKTLSCrypto.Poly1305_AVX512;
