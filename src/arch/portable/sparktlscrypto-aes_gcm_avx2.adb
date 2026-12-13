@@ -87,6 +87,10 @@ is
    begin
       for I in Buf'Range loop
          Buf (I) := Buf (I) and Mask;
+         pragma Loop_Invariant
+           ((if Mask = 0 then (for all J in Buf'First .. I => Buf (J) = 0))
+            and then
+            (if Mask = 16#FF# then Buf = Buf'Loop_Entry));
       end loop;
    end Mask_Bytes;
 
