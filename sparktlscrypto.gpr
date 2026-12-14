@@ -103,14 +103,27 @@ project SPARKTLSCrypto is
    --  every digest was wrong; with this flag, or at -O1, or with GNAT 13.2,
    --  all were right. Optimised modes only: -Og does not run the pass.
    Build_Switches := ();
-   AES_NI_Switches := ("-maes", "-mpclmul", "-mssse3");
-   ADX_Switches    := ("-mbmi2", "-madx");
-   AVX2_Switches   := ("-mavx2");
+   Hardening_Switches := ("-fzero-call-used-regs=used", "-fstrub=all");
+   --  -fstrub=relaxed keeps hot asm leaf kernels at zero strub overhead while
+   --  honoring explicit pragma Machine_Attribute (..., "strub", ...) on
+   --  key-setup helpers (Compute_H_Powers, Compute_H_Powers_16, GF128_Mul)
+   --  without rejecting System.Assertions.Raise_Assert_Failure under -gnata.
+   No_Strub_Leaf := ("-fstrub=relaxed");
+   AES_NI_Switches := ("-maes", "-mpclmul", "-mssse3") & No_Strub_Leaf;
+   ADX_Switches    := ("-mbmi2", "-madx") & No_Strub_Leaf;
+   AVX2_Switches   := ("-mavx2") & No_Strub_Leaf;
    VAES_AVX2_Switches := ("-mavx2", "-maes", "-mpclmul", "-mvaes",
-                          "-mvpclmulqdq");
-   AVX512_Switches := ("-mavx512f", "-mavx512dq", "-mavx512bw",
-                       "-mavx512vl", "-mavx512ifma", "-mvaes",
-                       "-mvpclmulqdq");
+                          "-mvpclmulqdq") & No_Strub_Leaf;
+   --  CRY-R6-H1: Give each AVX-512 compilation unit ONLY the exact ISA subset
+   --  its runtime CPUID check gates, so GCC (including -fzero-call-used-regs)
+   --  can never emit an unchecked extension (e.g. AVX512DQ/VL/IFMA).
+   ChaCha20_AVX512_Switches := ("-mavx512f", "-mavx512dq", "-mavx512vl");
+   Poly1305_AVX512_Switches := ("-mavx512f", "-mavx512dq", "-mavx512bw",
+                                "-mavx512vl");
+   Poly1305_IFMA_Switches   := ("-mavx512f", "-mavx512dq", "-mavx512bw",
+                                "-mavx512vl", "-mavx512ifma");
+   AES_GCM_AVX512_Switches  := ("-mavx512f", "-mavx512dq", "-mavx512bw",
+                                "-mavx512vl", "-mvaes", "-mvpclmulqdq") & No_Strub_Leaf;
    case Build_Mode is
       when "optimize" =>
          case Asm_Mode is
@@ -161,6 +174,7 @@ project SPARKTLSCrypto is
       for Default_Switches ("Ada") use
         Compile_Checks_Switches &
         Build_Switches &
+        Hardening_Switches &
         Runtime_Checks_Switches &
         Style_Checks_Switches &
         Contracts_Switches &
@@ -180,6 +194,7 @@ project SPARKTLSCrypto is
             for Switches ("sparktlscrypto-aes_ni.adb") use
               Compile_Checks_Switches &
               Build_Switches &
+              Hardening_Switches &
               AES_NI_Switches &
               Runtime_Checks_Switches &
               Style_Checks_Switches &
@@ -189,6 +204,7 @@ project SPARKTLSCrypto is
             for Switches ("sparktlscrypto-bignat64_adx.adb") use
               Compile_Checks_Switches &
               Build_Switches &
+              Hardening_Switches &
               ADX_Switches &
               Runtime_Checks_Switches &
               Style_Checks_Switches &
@@ -198,6 +214,7 @@ project SPARKTLSCrypto is
             for Switches ("sparktlscrypto-p256_gather_avx2.adb") use
               Compile_Checks_Switches &
               Build_Switches &
+              Hardening_Switches &
               AVX2_Switches &
               Runtime_Checks_Switches &
               Style_Checks_Switches &
@@ -207,6 +224,7 @@ project SPARKTLSCrypto is
             for Switches ("sparktlscrypto-ghash_ni.adb") use
               Compile_Checks_Switches &
               Build_Switches &
+              Hardening_Switches &
               AES_NI_Switches &
               Runtime_Checks_Switches &
               Style_Checks_Switches &
@@ -216,6 +234,7 @@ project SPARKTLSCrypto is
             for Switches ("sparktlscrypto-aes_gcm_avx2.adb") use
               Compile_Checks_Switches &
               Build_Switches &
+              Hardening_Switches &
               VAES_AVX2_Switches &
               Runtime_Checks_Switches &
               Style_Checks_Switches &
@@ -225,7 +244,8 @@ project SPARKTLSCrypto is
             for Switches ("sparktlscrypto-aes_gcm_avx512.adb") use
               Compile_Checks_Switches &
               Build_Switches &
-              AVX512_Switches &
+              Hardening_Switches &
+              AES_GCM_AVX512_Switches &
               Runtime_Checks_Switches &
               Style_Checks_Switches &
               Contracts_Switches &
@@ -234,7 +254,8 @@ project SPARKTLSCrypto is
             for Switches ("sparktlscrypto-chacha20_avx512.adb") use
               Compile_Checks_Switches &
               Build_Switches &
-              AVX512_Switches &
+              Hardening_Switches &
+              ChaCha20_AVX512_Switches &
               Runtime_Checks_Switches &
               Style_Checks_Switches &
               Contracts_Switches &
@@ -243,7 +264,8 @@ project SPARKTLSCrypto is
             for Switches ("sparktlscrypto-poly1305_avx512.adb") use
               Compile_Checks_Switches &
               Build_Switches &
-              AVX512_Switches &
+              Hardening_Switches &
+              Poly1305_AVX512_Switches &
               Runtime_Checks_Switches &
               Style_Checks_Switches &
               Contracts_Switches &
@@ -252,7 +274,8 @@ project SPARKTLSCrypto is
             for Switches ("sparktlscrypto-poly1305_avx512_ifma.adb") use
               Compile_Checks_Switches &
               Build_Switches &
-              AVX512_Switches &
+              Hardening_Switches &
+              Poly1305_IFMA_Switches &
               Runtime_Checks_Switches &
               Style_Checks_Switches &
               Contracts_Switches &

@@ -162,6 +162,7 @@ is
          return (EBX and 16#0001_0000#) /= 0   -- AVX-512F
             and (EBX and 16#0002_0000#) /= 0   -- AVX512DQ
             and (EBX and 16#4000_0000#) /= 0   -- AVX512BW
+            and (EBX and 16#8000_0000#) /= 0   -- AVX512VL (CRY-R6-H1)
             and (ECX and 16#0000_0200#) /= 0   -- VAES
             and (ECX and 16#0000_0400#) /= 0;  -- VPCLMULQDQ
       end;

@@ -24,6 +24,9 @@ is
    with Pre => PK_Out'First = 0 and PK_Out'Length = 97
                and SK'First = 0 and SK'Length = 48
                and Field.Initialized;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (P384_Mulgen, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  ECDHE shared secret:
    --  Computes x-coordinate of [SK] * Peer_PK.
@@ -37,6 +40,9 @@ is
    with Pre => SK'First = 0 and SK'Length = 48
                and Peer_PK'First = 0 and Peer_PK'Length = 97
                and Field.Initialized;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (P384_ECDHE, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Public-key validation (SEC 1 3.2.2.1): x < p, y < p and
    --  y^2 = x^3 - 3x + b. All-ones when valid, all-zeros otherwise,
@@ -62,6 +68,9 @@ is
    with Pre => K'First = 0 and K'Length = 48
                and Blind'First = 0 and Blind'Length = Blind_Len
                and Field.Initialized;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Scalar_Mul_Blinded, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    procedure P384_Mulgen_Blinded
      (PK_Out : out Byte_Seq;
@@ -71,6 +80,9 @@ is
                and SK'First = 0 and SK'Length = 48
                and Blind'First = 0 and Blind'Length = Blind_Len
                and Field.Initialized;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (P384_Mulgen_Blinded, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    procedure P384_ECDHE_Blinded
      (Secret  :    out Bytes_48;
@@ -82,6 +94,9 @@ is
                and Peer_PK'First = 0 and Peer_PK'Length = 97
                and Blind'First = 0 and Blind'Length = Blind_Len
                and Field.Initialized;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (P384_ECDHE_Blinded, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Public-input combined multiply-add for ECDSA verification ONLY:
    --  Computes Out_X := x-coordinate of ([U2] * (Qx, Qy) + [U1] * G) and sets

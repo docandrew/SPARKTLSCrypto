@@ -12,6 +12,10 @@ python3 tools/generate_gcm_kernels.py --check
 ci/check-fiat-port.sh
 python3 tools/gen_p384_fixed_base.py --check
 ci/build.sh
+if [ "$(uname -m)" = "x86_64" ]; then
+  ci/isa_check.sh
+  ci/mnemonics.sh
+fi
 ci/smoke.sh
 ci/prepared.sh
 ci/ghash16.sh

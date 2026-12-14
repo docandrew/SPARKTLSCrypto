@@ -197,6 +197,10 @@ is
                     and 16#FF#);
          end loop;
       end loop;
+
+      --  Scrub caller-owned in-out hash context before returning.
+      SPARKNaCl.Sanitize (Ctx.Buffer);
+      Init (Ctx);
    end Final;
 
    procedure Hash (Output : out Digest;

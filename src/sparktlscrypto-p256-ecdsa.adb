@@ -435,14 +435,6 @@ is
          end;
       end loop;
       --  Scrub: to flow analysis these are dead stores, which is the point.
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "unused assignment");
-      T := (others => 0);
-      M := 0;
-      pragma Inspection_Point (T);
-      pragma Inspection_Point (M);
-      pragma Warnings (GNATprove, On, "unused assignment");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Mont_Mul_N_Portable;
 
    procedure Mont_Mul_N
@@ -519,16 +511,6 @@ is
       Mont_Mul_N (D, Acc, One);
 
       --  Scrub: to flow analysis these are dead stores, which is the point.
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "unused assignment");
-      T   := (others => (others => 0));
-      Acc := (others => 0);
-      Tmp := (others => 0);
-      pragma Inspection_Point (T);
-      pragma Inspection_Point (Acc);
-      pragma Inspection_Point (Tmp);
-      pragma Warnings (GNATprove, On, "unused assignment");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Inv_Mod_N;
 
    ---------------------------------------------------------------
@@ -599,10 +581,9 @@ is
       --  ctgrind/dudect both flagged. With RFC 6979, K is guaranteed
       --  in range by construction so the check is moot.
       --
-      --  R_Out / S_Out are guaranteed in [1, n-1] for any valid K
-      --  with overwhelming probability — the once-in-2²⁵⁶ corner
-      --  cases (R = 0 or S = 0) would now produce a malformed
-      --  signature, but those are statistically impossible.
+      --  If the once-in-2^256 corner case (R = 0 or S = 0) occurs, the
+      --  branchless mask below zeroes R_Out / S_Out and sets OK := False
+      --  (FIPS 186-5 §6.4.1 / RFC 6979 §3.2(h)(3)).
       K_S, D_S, H_S : Scalar_64;
       R_S, S_S      : Scalar_64;
       RD, Sum, K_Inv : Scalar_64;
@@ -645,31 +626,34 @@ is
          Inv_Mod_N (K_Inv, K_S);
          Mul_Mod_N (S_S, K_Inv, Sum);
 
-         Scalar_To_Bytes (R_Out, R_S);
-         Scalar_To_Bytes (S_Out, S_S);
-         OK := True;
+         --  FIPS 186-5 §6.4.1 / RFC 6979 §3.2(h)(3): reject r = 0 or s = 0
+         --  branchlessly (masking outputs to 0 and setting OK := False).
+         declare
+            R_NZ      : constant Unsigned_64 := R_S (0) or R_S (1) or R_S (2) or R_S (3);
+            S_NZ      : constant Unsigned_64 := S_S (0) or S_S (1) or S_S (2) or S_S (3);
+            R_Mask    : constant Unsigned_64 := 0 - Shift_Right (R_NZ or (0 - R_NZ), 63);
+            S_Mask    : constant Unsigned_64 := 0 - Shift_Right (S_NZ or (0 - S_NZ), 63);
+            Good_Mask : constant Unsigned_64 := R_Mask and S_Mask;
+            Good_Byte : constant Byte := Byte (Good_Mask and 16#FF#);
+         begin
+            Scalar_To_Bytes (R_Out, R_S);
+            Scalar_To_Bytes (S_Out, S_S);
+            for I in R_Out'Range loop
+               R_Out (I) := R_Out (I) and Good_Byte;
+               S_Out (I) := S_Out (I) and Good_Byte;
+               pragma Loop_Invariant
+                 (if Good_Mask = 0 then
+                    (for all J in R_Out'First .. I =>
+                       R_Out (J) = 0 and then S_Out (J) = 0));
+            end loop;
+            OK := Good_Mask /= 0;
+         end;
       end if;
 
       --  Scrub, on both paths: the nonce, the key, the inverse nonce,
       --  r*d and r*d + h, and the projective [k]G (its Z coordinate is a
       --  function of k). r, s and the hash are public. To flow analysis
       --  these are dead stores, which is the point.
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "unused assignment");
-      K_S   := (others => 0);
-      D_S   := (others => 0);
-      K_Inv := (others => 0);
-      RD    := (others => 0);
-      Sum   := (others => 0);
-      Pt    := (others => (others => 0));
-      pragma Inspection_Point (K_S);
-      pragma Inspection_Point (D_S);
-      pragma Inspection_Point (K_Inv);
-      pragma Inspection_Point (RD);
-      pragma Inspection_Point (Sum);
-      pragma Inspection_Point (Pt);
-      pragma Warnings (GNATprove, On, "unused assignment");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Sign;
 
    ---------------------------------------------------------------

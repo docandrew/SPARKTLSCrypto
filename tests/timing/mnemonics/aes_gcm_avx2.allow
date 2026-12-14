@@ -44,6 +44,8 @@ vpslldq
 vpsrld
 vpsrldq
 vpxor
+vxorps
+vzeroall
 vzeroupper
 xchg
 xor

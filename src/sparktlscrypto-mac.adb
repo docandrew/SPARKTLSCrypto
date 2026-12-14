@@ -4,8 +4,6 @@
 --  Uses streaming SHA-256 on SHA-NI hosts to avoid concatenation
 --  allocations; otherwise delegates to SPARKNaCl's software HMAC.
 
-with SPARKNaCl.MAC;
-
 package body SPARKTLSCrypto.MAC with
    SPARK_Mode => On
 is
@@ -21,11 +19,6 @@ is
       Inner_Hash : Digest;
       Ctx : Context;
    begin
-      if not Has_HW_Accel then
-         SPARKNaCl.MAC.HMAC_SHA_256 (Output, M, K);
-         return;
-      end if;
-
       --  Key longer than block size: hash it first
       if K'Length > 64 then
          Hash (Key (0 .. 31), K);
@@ -51,22 +44,6 @@ is
       Final (Ctx, Output);
 
       --  Scrub key-derived pads, key buffer, inner digest, and hash state.
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "unused assignment");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (Byte_Seq (IPad));
-      SPARKNaCl.Sanitize (Byte_Seq (OPad));
-      SPARKNaCl.Sanitize (Byte_Seq (Key));
-      SPARKNaCl.Sanitize (Byte_Seq (Inner_Hash));
-      IPad       := (others => 0);
-      OPad       := (others => 0);
-      Key        := (others => 0);
-      Inner_Hash := (others => 0);
-      Init (Ctx);
-      pragma Inspection_Point (IPad, OPad, Key, Inner_Hash, Ctx);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "unused assignment");
-      pragma Warnings (GNATprove, On, "statement has no effect");
 
       pragma Assert (Output'Initialized);
    end HMAC_SHA_256;

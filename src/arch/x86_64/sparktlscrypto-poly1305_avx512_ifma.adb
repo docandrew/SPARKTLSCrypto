@@ -40,11 +40,10 @@ is
    --  plus XCR0 OS state-save enablement (XMM/YMM/Opmask/ZMM bits).
    ----------------------------------------------------------------------------
    function Detect_AVX512_IFMA return Boolean is
-      --  F (bit 16) + IFMA (bit 21), plus BW (bit 30) and VL (bit 31): the
-      --  kernel uses vmovdqu8 (BW) and xmm16-31 encodings (VL). A part with
-      --  F+IFMA but not BW/VL would #UD. Same rule as Detect_AVX512_AES_GCM.
+      --  CRY-R6-H1: F (bit 16) + DQ (bit 17) + IFMA (bit 21) + BW (bit 30) + VL (bit 31).
       Mask : constant Unsigned_32 :=
-        16#0001_0000# or 16#0020_0000# or 16#4000_0000# or 16#8000_0000#;
+        16#0001_0000# or 16#0002_0000# or 16#0020_0000#
+        or 16#4000_0000# or 16#8000_0000#;
    begin
       declare
          EAX, EBX, ECX, EDX : Unsigned_32;
@@ -561,6 +560,11 @@ is
    is
       type Lane_8 is array (0 .. 7) of U64;
    begin
+      --  Defense-in-depth runtime guard when compiled without -gnata.
+      if M'Length = 0 or else M'First < 0 or else M'Last > N32'Last - 16 then
+         raise Constraint_Error;
+      end if;
+
       --  Below ~128 bytes the SIMD overhead outweighs the gain.
       if M'Length < 128 then
          SPARKTLSCrypto.Poly1305.Onetimeauth (Output, M, K);
@@ -568,7 +572,7 @@ is
       end if;
 
       declare
-         Key_Bytes : constant Bytes_32 := SPARKNaCl.MAC.Serialize (K);
+         Key_Bytes : Bytes_32 := SPARKNaCl.MAC.Serialize (K);
 
          --  r¹..r⁸ — each is 3 × 44-bit limbs.
          type R_Power is record
@@ -617,7 +621,8 @@ is
          --  Bulk loop: process 8-block (128-byte) batches. The asm
          --  setup unpacks the raw 128-byte message into 3 lane-major
          --  limb zmms internally — no per-batch Ada-side Block_To_Limbs.
-         while Pos + 127 <= End_Last loop
+         --  Use subtraction form so Pos + 127 can never overflow N32.
+         while Pos <= End_Last and then End_Last - Pos >= 127 loop
             Process_8_Block_Batch
               (h0, h1, h2,
                M (Pos)'Address, R_Tab'Address, S_Tab'Address);
@@ -625,7 +630,7 @@ is
          end loop;
 
          --  Tail: process remaining < 128 bytes one block at a time.
-         while Pos + 15 <= End_Last loop
+         while Pos <= End_Last and then End_Last - Pos >= 15 loop
             Process_Block_Scalar_44
               (h0, h1, h2, r0, r1, r2, M, Pos, 1);
             Pos := Pos + 16;
@@ -729,9 +734,18 @@ is
                Output (N32 (12 + I)) := Byte (Shift_Right (f3, 8 * I) and 16#FF#);
             end loop;
          end;
+         --  CRY-R6-M2: Explicitly scrub Poly1305 one-time key & r^1..r^8 tables.
+         SPARKNaCl.Sanitize (Key_Bytes);
+         R_Pwrs := (others => (0, 0, 0));
+         R_Tab  := (others => (others => 0));
+         S_Tab  := (others => (others => 0));
+         pragma Inspection_Point (R_Pwrs, R_Tab, S_Tab);
       end;
    end Onetimeauth;
 
 begin
-   Has_AVX512_IFMA_Poly1305 := (not SPARKTLSCrypto.CPU.Portable_Only) and then Detect_AVX512_IFMA;
+   Has_AVX512_IFMA_Poly1305 :=
+     (not SPARKTLSCrypto.CPU.Portable_Only)
+     and then SPARKTLSCrypto.CPU.Has_AVX2
+     and then Detect_AVX512_IFMA;
 end SPARKTLSCrypto.Poly1305_AVX512_IFMA;

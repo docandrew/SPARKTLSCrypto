@@ -1,3 +1,4 @@
+with Ada.Assertions;
 with Ada.Command_Line;
 with Ada.Text_IO; use Ada.Text_IO;
 with Interfaces; use Interfaces;
@@ -6,6 +7,7 @@ with SPARKNaCl; use SPARKNaCl;
 with SPARKNaCl.AES;
 with SPARKNaCl.Core;
 with SPARKNaCl.Hashing.SHA384;
+with SPARKNaCl.MAC;
 
 with SPARKTLSCrypto.AES_GCM;
 with SPARKTLSCrypto.BigNat64;
@@ -17,6 +19,9 @@ with SPARKTLSCrypto.P256.Point;
 with SPARKTLSCrypto.CPU;
 with SPARKTLSCrypto.Fiat_P256;
 with SPARKTLSCrypto.ChaCha20_Poly1305;
+with SPARKTLSCrypto.ChaCha20_AVX512;
+with SPARKTLSCrypto.Poly1305_AVX512;
+with SPARKTLSCrypto.Poly1305_AVX512_IFMA;
 with SPARKTLSCrypto.Ed25519;
 with SPARKTLSCrypto.Hashing.SHA256;
 with SPARKTLSCrypto.HKDF;
@@ -630,7 +635,10 @@ procedure Smoke_Tests is
              (K_OK and OK_S1 and OK_S2) and then Equal (R1, R2) and then Equal (S1, S2));
       Check ("p384 sign: signature verifies",
              OK_S1 and then SPARKTLSCrypto.P384.ECDSA.Verify
-               (Hash, PK_A (1 .. 48), PK_A (49 .. 96), R1, S1));
+               (Hash,
+                Byte_Seq (Bytes_48 (PK_A (1 .. 48))),
+                Byte_Seq (Bytes_48 (PK_A (49 .. 96))),
+                R1, S1));
 
       --  P-384 fixed-base table self-consistency (all 2400 points)
       declare
@@ -682,11 +690,17 @@ procedure Smoke_Tests is
          SPARKTLSCrypto.P384.ECDSA.Sign (Zero_Hash, SK_A, Byte_Seq (K), Blind_1, R_E, S_E, OK_E);
          Check ("p384 sign/verify Hash=0 (U1=0)",
                 OK_E and then SPARKTLSCrypto.P384.ECDSA.Verify
-                  (Zero_Hash, PK_A (1 .. 48), PK_A (49 .. 96), R_E, S_E));
+                  (Zero_Hash,
+                   Byte_Seq (Bytes_48 (PK_A (1 .. 48))),
+                   Byte_Seq (Bytes_48 (PK_A (49 .. 96))),
+                   R_E, S_E));
          SPARKTLSCrypto.P384.ECDSA.Sign (Max_Hash, SK_A, Byte_Seq (K), Blind_1, R_E, S_E, OK_E);
          Check ("p384 sign/verify Hash>=n",
                 OK_E and then SPARKTLSCrypto.P384.ECDSA.Verify
-                  (Max_Hash, PK_A (1 .. 48), PK_A (49 .. 96), R_E, S_E));
+                  (Max_Hash,
+                   Byte_Seq (Bytes_48 (PK_A (1 .. 48))),
+                   Byte_Seq (Bytes_48 (PK_A (49 .. 96))),
+                   R_E, S_E));
          --  D = 0, Hash = 0 forces s = 0 mod n -> Sign must fail closed (OK = False)
          SPARKTLSCrypto.P384.ECDSA.Sign (Zero_Hash, Zero_Key, Byte_Seq (K), Blind_1, R_E, S_E, OK_E);
          Check ("p384 sign rejects s=0", not OK_E);
@@ -1064,6 +1078,153 @@ procedure Smoke_Tests is
              and then Shift_Right (V, 128) = Zero
              and then Shift_Right (V, 200) = Zero);
    end Test_U128;
+
+   procedure Test_AVX512_Contracts is
+      Key_Bytes : constant Bytes_32 := (others => 16#42#);
+      K         : SPARKNaCl.MAC.Poly_1305_Key;
+      Tag       : Bytes_16;
+      Empty_M   : constant Byte_Seq (0 .. -1) := (others => 0);
+      High_M    : constant Byte_Seq (N32'Last - 10 .. N32'Last - 1) := (others => 16#11#);
+      Caught    : Boolean;
+   begin
+      if SPARKTLSCrypto.CPU.Portable_Only then
+         Check ("portable build never enables avx512 tiers",
+                not SPARKTLSCrypto.Poly1305_AVX512.Has_AVX512_Poly1305
+                and then not SPARKTLSCrypto.Poly1305_AVX512_IFMA.Has_AVX512_IFMA_Poly1305
+                and then not SPARKTLSCrypto.ChaCha20_AVX512.Has_AVX512_ChaCha20);
+         return;
+      end if;
+
+      SPARKNaCl.MAC.Construct (K, Key_Bytes);
+
+      Caught := False;
+      begin
+         SPARKTLSCrypto.Poly1305_AVX512.Onetimeauth (Tag, Empty_M, K);
+      exception
+         when Ada.Assertions.Assertion_Error | Constraint_Error =>
+            Caught := True;
+      end;
+      Check ("CRY-H1: Poly1305_AVX512 rejects empty slice", Caught);
+
+      Caught := False;
+      begin
+         SPARKTLSCrypto.Poly1305_AVX512.Onetimeauth (Tag, High_M, K);
+      exception
+         when Ada.Assertions.Assertion_Error | Constraint_Error =>
+            Caught := True;
+      end;
+      Check ("CRY-H1: Poly1305_AVX512 rejects M'Last > N32'Last - 16", Caught);
+
+      Caught := False;
+      begin
+         SPARKTLSCrypto.Poly1305_AVX512_IFMA.Onetimeauth (Tag, Empty_M, K);
+      exception
+         when Ada.Assertions.Assertion_Error | Constraint_Error =>
+            Caught := True;
+      end;
+      Check ("CRY-H1: Poly1305_AVX512_IFMA rejects empty slice", Caught);
+
+      Caught := False;
+      begin
+         SPARKTLSCrypto.Poly1305_AVX512_IFMA.Onetimeauth (Tag, High_M, K);
+      exception
+         when Ada.Assertions.Assertion_Error | Constraint_Error =>
+            Caught := True;
+      end;
+      Check ("CRY-H1: Poly1305_AVX512_IFMA rejects M'Last > N32'Last - 16", Caught);
+
+      declare
+         Short_Buf : Byte_Seq (0 .. 15) := (others => 0);
+         Full_Buf  : Byte_Seq (0 .. 1023) := (others => 0);
+         Nonce12   : constant Bytes_12 := (others => 16#55#);
+      begin
+         Caught := False;
+         begin
+            SPARKTLSCrypto.ChaCha20_AVX512.Encrypt_1024_InPlace
+              (Short_Buf, Key_Bytes, Nonce12, 1);
+         exception
+            when Ada.Assertions.Assertion_Error | Constraint_Error =>
+               Caught := True;
+         end;
+         Check ("CRY-H2: ChaCha20_AVX512 rejects Buf'Length /= 1024", Caught);
+
+         Caught := False;
+         begin
+            SPARKTLSCrypto.ChaCha20_AVX512.Encrypt_1024_InPlace
+              (Full_Buf, Key_Bytes, Nonce12, Unsigned_32'Last);
+         exception
+            when Ada.Assertions.Assertion_Error | Constraint_Error =>
+               Caught := True;
+         end;
+         Check ("CRY-H2: ChaCha20_AVX512 rejects Counter wraparound", Caught);
+      end;
+   end Test_AVX512_Contracts;
+
+   procedure Test_P256_Edge_And_Base64 is
+      use SPARKTLSCrypto.P256;
+      use SPARKTLSCrypto.P256.Point;
+      use SPARKTLSCrypto.P256.ECDSA;
+      SK    : constant ECDSA_Sig_Half :=
+        (0 => 16#C9#, 1 => 16#AF#, 2 => 16#A9#, 3 => 16#D8#,
+         4 => 16#45#, 5 => 16#BA#, 6 => 16#75#, 7 => 16#16#,
+         8 => 16#6B#, 9 => 16#5C#, 10 => 16#21#, 11 => 16#57#,
+         12 => 16#67#, 13 => 16#B1#, 14 => 16#D6#, 15 => 16#93#,
+         16 => 16#4E#, 17 => 16#50#, 18 => 16#C3#, 19 => 16#DB#,
+         20 => 16#36#, 21 => 16#E8#, 22 => 16#9B#, 23 => 16#12#,
+         24 => 16#7B#, 25 => 16#8A#, 26 => 16#62#, 27 => 16#2B#,
+         28 => 16#12#, 29 => 16#0F#, 30 => 16#67#, 31 => 16#21#);
+      K_Val : constant ECDSA_Sig_Half :=
+        (0 => 16#A6#, 1 => 16#E3#, 2 => 16#C5#, 3 => 16#7D#,
+         4 => 16#D0#, 5 => 16#1A#, 6 => 16#BE#, 7 => 16#90#,
+         8 => 16#08#, 9 => 16#65#, 10 => 16#38#, 11 => 16#39#,
+         12 => 16#83#, 13 => 16#55#, 14 => 16#DD#, 15 => 16#4C#,
+         16 => 16#3B#, 17 => 16#33#, 18 => 16#AA#, 19 => 16#8C#,
+         20 => 16#0D#, 21 => 16#94#, 22 => 16#5B#, 23 => 16#BC#,
+         24 => 16#F9#, 25 => 16#66#, 26 => 16#B9#, 27 => 16#7E#,
+         28 => 16#1D#, 29 => 16#93#, 30 => 16#52#, 31 => 16#5B#);
+      Blind : constant Byte_Seq (0 .. 39) := (others => 16#37#);
+      Zero_H : constant Bytes_32 := (others => 0);
+      Max_H  : constant Bytes_32 := (others => 16#FF#);
+      Zero_D : constant ECDSA_Sig_Half := (others => 0);
+      Pt    : P256_Jacobian;
+      PK    : Byte_Seq (0 .. 64);
+      Qx, Qy : Bytes_32;
+      R, S  : ECDSA_Sig_Half;
+      OK    : Boolean;
+   begin
+      P256_Mulgen (Pt, Byte_Seq (SK), 32);
+      P256_To_Affine (Pt);
+      P256_Encode (PK, Pt);
+      Qx := Bytes_32 (PK (1 .. 32));
+      Qy := Bytes_32 (PK (33 .. 64));
+
+      --  CRY-M1: Hash = 0 (U1 = 0 => QQ = O) must verify!
+      Sign (Zero_H, SK, K_Val, Blind, R, S, OK);
+      Check ("CRY-M1: p256 sign/verify Hash=0 (U1=0)",
+             OK and then Verify (Zero_H, Qx, Qy, R, S));
+
+      --  Hash >= n must also verify
+      Sign (Max_H, SK, K_Val, Blind, R, S, OK);
+      Check ("CRY-M1: p256 sign/verify Hash>=n",
+             OK and then Verify (Max_H, Qx, Qy, R, S));
+
+      --  CRY-M2: D = 0, Hash = 0 forces s = 0 mod n -> Sign MUST fail closed!
+      Sign (Zero_H, Zero_D, K_Val, Blind, R, S, OK);
+      Check ("CRY-M2: p256 sign rejects s=0 (OK=False and zeroed output)",
+             (not OK)
+             and then (for all B of R => B = 0)
+             and then (for all B of S => B = 0));
+
+      --  CRY-L1d: Base64.Validate rejects non-zero trailing padding bits (RFC 4648 §3.5)
+      Check ("CRY-L1d: Base64.Validate accepts canonical == padding (AQ==)",
+             SPARKTLSCrypto.Base64.Validate ("AQ=="));
+      Check ("CRY-L1d: Base64.Validate accepts canonical = padding (AAE=)",
+             SPARKTLSCrypto.Base64.Validate ("AAE="));
+      Check ("CRY-L1d: Base64.Validate rejects non-zero == pad bits (AB==)",
+             not SPARKTLSCrypto.Base64.Validate ("AB=="));
+      Check ("CRY-L1d: Base64.Validate rejects non-zero = pad bits (AAB=)",
+             not SPARKTLSCrypto.Base64.Validate ("AAB="));
+   end Test_P256_Edge_And_Base64;
 begin
    Test_U128;
    Test_ADX_Tiers;
@@ -1079,6 +1240,8 @@ begin
    Test_AES_GCM_Roundtrip;
    Test_ChaCha20_Poly1305_Smoke;
    Test_RSA_Verify;
+   Test_AVX512_Contracts;
+   Test_P256_Edge_And_Base64;
 
    if Failures /= 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);

@@ -26,3 +26,5 @@ tests/kat/obj/
 tests/kat/alire/
 tests/kat/config/
 tests/kat/vectors/
+tests/diff_fuzz_bssl/bin/
+tests/diff_fuzz_bssl/obj/

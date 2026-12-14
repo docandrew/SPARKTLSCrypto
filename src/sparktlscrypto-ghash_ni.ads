@@ -37,6 +37,9 @@ is
    --  highest-degree coefficients).
    function GF128_Mul (X : Bytes_16; Y : Bytes_16) return Bytes_16
      with Pre => Has_PCLMULQDQ;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (GF128_Mul, "strub", "at-calls");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    ----------------------------------------------------------------------------
    --  Aggregated 4-block GHASH ("Algorithm 5" from Gueron's paper)
@@ -57,6 +60,9 @@ is
      (H        : in     Bytes_16;
       H_Powers :    out Pre_H_Powers)
      with Pre => Has_PCLMULQDQ;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Compute_H_Powers, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  S := ((S ^ B0) * H^4) ^ (B1 * H^3) ^ (B2 * H^2) ^ (B3 * H)
    --  Blocks must contain exactly 64 bytes (4 ciphertext blocks).

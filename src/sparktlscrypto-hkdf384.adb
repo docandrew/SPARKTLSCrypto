@@ -43,6 +43,7 @@ is
             OKM (OKM384_Index (I)) := Ti (Index_48 (I mod Hash_Len));
          end loop;
       end if;
+
    end Expand;
 
 end SPARKTLSCrypto.HKDF384;

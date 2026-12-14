@@ -447,6 +447,8 @@ is
    ----------------------------------------------------------------------------
    --  GCM Encrypt / Decrypt (AES-128)
    ----------------------------------------------------------------------------
+   --  Wipe child stack frames left by un-strubbed callees (e.g. SPARKNaCl.AES.Key_Expansion).
+
    procedure Encrypt
      (C       :    out Byte_Seq;
       Tag     :    out Bytes_16;
@@ -719,6 +721,8 @@ is
       begin
          for I in M'Range loop
             M (I) := M (I) and OK_Mask;
+            pragma Loop_Invariant
+              (if OK_Mask = 0 then (for all J in M'First .. I => M (J) = 0));
          end loop;
          Status := OK_Mask = 16#FF#;
       end;
@@ -991,6 +995,8 @@ is
       begin
          for I in M'Range loop
             M (I) := M (I) and OK_Mask;
+            pragma Loop_Invariant
+              (if OK_Mask = 0 then (for all J in M'First .. I => M (J) = 0));
          end loop;
          Status := OK_Mask = 16#FF#;
       end;
@@ -1043,11 +1049,6 @@ is
          end loop;
          Power := GF128_Mul (Power, H);
       end loop;
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (Byte_Seq (Power));
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Compute_H_Powers_32;
 
    procedure Clear (Context : out Prepared_Key) is
@@ -1403,12 +1404,6 @@ is
                Increment_Counter (J0);
                AES_CTR_256_InPlace (Buf, RK, J0);
             end if;
-            pragma Warnings (GNATprove, Off, "statement has no effect");
-            pragma Warnings (GNATprove, Off, "*is set by*");
-            AES.Sanitize (RK);
-            AES.Sanitize (K);
-            pragma Warnings (GNATprove, On, "*is set by*");
-            pragma Warnings (GNATprove, On, "statement has no effect");
          end;
       else
          declare
@@ -1425,26 +1420,11 @@ is
                Increment_Counter (J0);
                AES_CTR_128_InPlace (Buf, RK, J0);
             end if;
-            pragma Warnings (GNATprove, Off, "statement has no effect");
-            pragma Warnings (GNATprove, Off, "*is set by*");
-            AES.Sanitize (RK);
-            AES.Sanitize (K);
-            pragma Warnings (GNATprove, On, "*is set by*");
-            pragma Warnings (GNATprove, On, "statement has no effect");
          end;
       end if;
       GHASH_Lengths (S, H, N32 (AAD'Length), N32 (Buf'Length));
       Computed := S;
       XOR_Block (Computed, EJ0);
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (Byte_Seq (H));
-      --  S xor EJ0 is the expected tag: wipe both, as Decrypt_Prepared
-      --  wipes Computed.
-      SPARKNaCl.Sanitize (Byte_Seq (S));
-      SPARKNaCl.Sanitize (Byte_Seq (EJ0));
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Portable_Decrypt;
 
    --  The accelerated path: stitched stripes of 16 blocks (VAES on zmm or
@@ -1557,16 +1537,6 @@ is
       GHASH_Lengths (S, Context.H, N32 (AAD'Length), Len);
       Computed := S;
       XOR_Block (Computed, EJ0);
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (Byte_Seq (Stream));
-      SPARKNaCl.Sanitize (Byte_Seq (Block));
-      --  S xor EJ0 is the expected tag: wipe both, as Decrypt_Prepared
-      --  wipes Computed.
-      SPARKNaCl.Sanitize (Byte_Seq (S));
-      SPARKNaCl.Sanitize (Byte_Seq (EJ0));
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Hardware_Decrypt;
 
    procedure Decrypt_Prepared
@@ -1598,11 +1568,6 @@ is
          Mask_Portable (Buf, Mask);
       end if;
       Status := Mask = 16#FF#;
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (Byte_Seq (Computed));
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Decrypt_Prepared;
 
    procedure Decrypt_InPlace
@@ -1617,11 +1582,6 @@ is
    begin
       Prepare_128 (Context, K);
       Decrypt_Prepared (Buf, Status, Tag, N, Context, AAD);
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Clear (Context);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Decrypt_InPlace;
 
    procedure Decrypt_InPlace_256
@@ -1636,11 +1596,6 @@ is
    begin
       Prepare_256 (Context, K);
       Decrypt_Prepared (Buf, Status, Tag, N, Context, AAD);
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Clear (Context);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Decrypt_InPlace_256;
 
    ----------------------------------------------------------------------------
@@ -1870,11 +1825,6 @@ is
                  AES.Construct (Bytes_32 (D (Key .. Key + 31)));
             begin
                Prepare_256 (Context, K);
-               pragma Warnings (GNATprove, Off, "statement has no effect");
-               pragma Warnings (GNATprove, Off, "*is set by*");
-               AES.Sanitize (K);
-               pragma Warnings (GNATprove, On, "*is set by*");
-               pragma Warnings (GNATprove, On, "statement has no effect");
             end;
          else
             declare
@@ -1882,11 +1832,6 @@ is
                  AES.Construct (Bytes_16 (D (Key .. Key + 15)));
             begin
                Prepare_128 (Context, K);
-               pragma Warnings (GNATprove, Off, "statement has no effect");
-               pragma Warnings (GNATprove, Off, "*is set by*");
-               AES.Sanitize (K);
-               pragma Warnings (GNATprove, On, "*is set by*");
-               pragma Warnings (GNATprove, On, "statement has no effect");
             end;
          end if;
       end Prepare_Key;
@@ -1934,11 +1879,6 @@ is
                         Bytes_12 (D (F_IV .. F_IV + 11)), Context, F_Auth);
       OK := OK and not Status and Text = Byte_Seq'(Text'Range => 0);
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Clear (Context);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end KAT_Key_Size;
 
    procedure Self_Test_With (Flip : in N32; OK : out Boolean) is

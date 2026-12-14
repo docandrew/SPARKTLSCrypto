@@ -70,6 +70,9 @@ is
       X    : in     Byte_Seq;
       Xlen : in     N32)
    with Pre => X'First = 0 and then X'Length <= 40 and then Xlen <= X'Length;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (P256_Mul, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Fixed-base table lookup, dispatching (AVX2 tier or SPARK scan) and
    --  the SPARK scan alone; visible so tests can compare them.
@@ -90,6 +93,9 @@ is
       X    : in  Byte_Seq;
       Xlen : in  N32)
    with Pre => X'First = 0 and then X'Length <= 40 and then Xlen <= X'Length;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (P256_Mulgen, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Blinded forms for secret scalars (SR-62). Blind is 40 fresh random
    --  bytes from the caller's CSPRNG: bytes 0 .. 7 give r, and the scalar
@@ -105,12 +111,18 @@ is
       K     : in  Bytes_32;
       Blind : in  Byte_Seq)
    with Pre => Blind'First = 0 and then Blind'Length = 40;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (P256_Mulgen_Blinded, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    procedure P256_Mul_Blinded
      (P     : in out P256_Jacobian;
       K     : in     Bytes_32;
       Blind : in     Byte_Seq)
    with Pre => Blind'First = 0 and then Blind'Length = 40;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (P256_Mul_Blinded, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Combined multiply-add for ECDSA: A := [x]*A + [y]*G
    --  A is a 65-byte encoded point (modified in place).

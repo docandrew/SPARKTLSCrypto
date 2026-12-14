@@ -27,6 +27,16 @@ is
          (if Base64_String'Length > 2 and then
             Base64_String (Base64_String'Last - 1) = '=' then
             Base64_String (Base64_String'Last) = '=') and
+         --  RFC 4648 §3.5: unused trailing padding bits must be zero
+         (if Base64_String'Length >= 4 and then
+            Base64_String (Base64_String'Last - 1) = '=' then
+            Base64_String (Base64_String'Last - 2) in 'A' | 'Q' | 'g' | 'w') and
+         (if Base64_String'Length >= 4 and then
+            Base64_String (Base64_String'Last) = '=' and then
+            Base64_String (Base64_String'Last - 1) /= '=' then
+            Base64_String (Base64_String'Last - 1) in
+              'A' | 'E' | 'I' | 'M' | 'Q' | 'U' | 'Y' | 'c' |
+              'g' | 'k' | 'o' | 's' | 'w' | '0' | '4' | '8') and
          --  Only positive indices
          Base64_String'First = 1;
 
@@ -49,6 +59,15 @@ is
          (if Input'Length > 2 and then
             Input (Input'Last - 1) = '=' then
             Input (Input'Last) = '=') and
+         (if Input'Length >= 4 and then
+            Input (Input'Last - 1) = '=' then
+            Input (Input'Last - 2) in 'A' | 'Q' | 'g' | 'w') and
+         (if Input'Length >= 4 and then
+            Input (Input'Last) = '=' and then
+            Input (Input'Last - 1) /= '=' then
+            Input (Input'Last - 1) in
+              'A' | 'E' | 'I' | 'M' | 'Q' | 'U' | 'Y' | 'c' |
+              'g' | 'k' | 'o' | 's' | 'w' | '0' | '4' | '8') and
          (Input'First = 1)) or
          (Input'Length = 0));
 
@@ -98,5 +117,8 @@ is
                    and then Output'Last < N32'Last
                    and then Output'Length >= Decoded_Length (Encoded),
            Post => Length = Decoded_Length (Encoded);
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Decode, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
 end SPARKTLSCrypto.Base64;

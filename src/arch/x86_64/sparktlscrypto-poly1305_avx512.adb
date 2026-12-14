@@ -107,10 +107,13 @@ is
          --  byte/word zmm moves (AVX512BW), not just AVX-512F. A part with F
          --  but not VL/BW (Knights-class, or a hypervisor mask) would #UD,
          --  so all three are required. Same rule as Detect_AVX512_AES_GCM.
+         --  CRY-R6-H1: Require F + DQ + BW + VL (DQ+VL needed by GCC
+         --  -fzero-call-used-regs EVEX.128 vxorps xmm16..31).
          F    := (EBX and 16#0001_0000#) /= 0     --  AVX-512F  bit 16
-                 and (EBX and 16#4000_0000#) /= 0  --  AVX512BW  bit 30
-                 and (EBX and 16#8000_0000#) /= 0; --  AVX512VL  bit 31
-         IFMA := (EBX and 16#0020_0000#) /= 0;    --  AVX-512_IFMA bit 21
+                 and (EBX and 16#0002_0000#) /= 0 --  AVX512DQ  bit 17
+                 and (EBX and 16#4000_0000#) /= 0 --  AVX512BW  bit 30
+                 and (EBX and 16#8000_0000#) /= 0;--  AVX512VL  bit 31
+         IFMA := F and ((EBX and 16#0020_0000#) /= 0); --  AVX-512_IFMA bit 21
       end;
    end Detect_AVX512_Poly1305;
 
@@ -519,6 +522,11 @@ is
       K      : in     SPARKNaCl.MAC.Poly_1305_Key)
    is
    begin
+      --  Defense-in-depth runtime guard when compiled without -gnata.
+      if M'Length = 0 or else M'First < 0 or else M'Last > N32'Last - 16 then
+         raise Constraint_Error;
+      end if;
+
       --  Below ~128 bytes the SIMD overhead (compute 8 r-powers, set
       --  up tables) outweighs the gain. Defer to the scalar fast path.
       if M'Length < 128 then
@@ -527,7 +535,7 @@ is
       end if;
 
       declare
-         Key_Bytes : constant Bytes_32 := SPARKNaCl.MAC.Serialize (K);
+         Key_Bytes : Bytes_32 := SPARKNaCl.MAC.Serialize (K);
 
          --  r¹..r⁸ — each is 5 limbs.
          type R_Power is record
@@ -586,7 +594,8 @@ is
          end loop;
 
          --  Bulk loop: process 8-block (128-byte) batches.
-         while Pos + 127 <= End_Last loop
+         --  Use subtraction form so Pos + 127 can never overflow N32.
+         while Pos <= End_Last and then End_Last - Pos >= 127 loop
             --  Build M_Tab from 8 consecutive 16-byte blocks.
             for I in 0 .. 7 loop
                declare
@@ -608,7 +617,7 @@ is
          end loop;
 
          --  Tail: process remaining < 128 bytes one block at a time.
-         while Pos + 15 <= End_Last loop
+         while Pos <= End_Last and then End_Last - Pos >= 15 loop
             Process_Block_Scalar
               (h0, h1, h2, h3, h4, r0, r1, r2, r3, r4,
                M, Pos, 1);
@@ -744,12 +753,19 @@ is
                Output (N32 (12 + I)) := Byte (Shift_Right (f3, 8 * I) and 16#FF#);
             end loop;
          end;
+         --  CRY-R6-M2: Explicitly scrub Poly1305 one-time key & r^1..r^8 tables.
+         SPARKNaCl.Sanitize (Key_Bytes);
+         R_Pwrs := (others => (0, 0, 0, 0, 0));
+         R_Tab  := (others => (others => 0));
+         S_Tab  := (others => (others => 0));
+         M_Tab  := (others => (others => 0));
+         pragma Inspection_Point (R_Pwrs, R_Tab, S_Tab, M_Tab);
       end;
    end Onetimeauth;
 
 begin
    Detect_AVX512_Poly1305 (Has_AVX512_Poly1305, Has_AVX512_IFMA);
-   if SPARKTLSCrypto.CPU.Portable_Only then
+   if SPARKTLSCrypto.CPU.Portable_Only or else not SPARKTLSCrypto.CPU.Has_AVX2 then
       Has_AVX512_Poly1305 := False;
       Has_AVX512_IFMA     := False;
    end if;

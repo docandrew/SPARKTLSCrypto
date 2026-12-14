@@ -188,6 +188,8 @@ is
       H3 : constant Bytes_16 := GF128_Mul (H1, H2);
       H4 : constant Bytes_16 := GF128_Mul (H1, H3);
 
+      procedure Store_Reversed (Src : in Bytes_16; Off : in Natural);
+      pragma Machine_Attribute (Store_Reversed, "strub", "at-calls");
       procedure Store_Reversed (Src : in Bytes_16; Off : in Natural) is
       begin
          for I in 0 .. 15 loop

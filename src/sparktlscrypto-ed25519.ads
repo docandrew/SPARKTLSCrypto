@@ -24,7 +24,11 @@ is
       SK : in  Bytes_64)
    with Pre => SM'First = 0
                and SM'Length = M'Length + 64
+               and SM'Last < N32'Last - 256
                and M'First = 0;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Sign, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Verify a signed message. If valid, M(0..Msg_Len-1) holds the message.
    --  Acceptance policy (FIPS 186-5 7.7): S < L, a canonical R, and a public
@@ -39,6 +43,7 @@ is
       PK      : in     Bytes_32)
    with Pre => SM'First = 0
                and SM'Length >= 64
+               and SM'Last < N32'Last - 256
                and M'First = 0
                and M'Length = SM'Length;
 
@@ -48,12 +53,18 @@ is
      (Seed : in     Bytes_32;
       PK   :    out Bytes_32;
       SK   :    out Bytes_64);
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Keypair, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Compute clamp(N) * basepoint in Edwards, output as Montgomery u-coord.
    --  Used by X25519 keypair generation for fixed-base speedup.
    procedure Scalar_Mult_Base_To_Montgomery
      (U : out Bytes_32;
       N : in  Bytes_32);
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Scalar_Mult_Base_To_Montgomery, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Test helpers: expose private ASR operations for unit testing
    function Test_ASR_8 (X : I64) return I64;

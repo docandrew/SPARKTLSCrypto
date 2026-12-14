@@ -33,7 +33,19 @@ with SPARKTLSCrypto.X25519;
 with SPARKTLSCrypto.Ed25519;
 with SPARKTLSCrypto.HMAC_DRBG;
 with SPARKTLSCrypto.MAC;
+with SPARKTLSCrypto.HMAC384;
+with SPARKTLSCrypto.HKDF;
+with SPARKTLSCrypto.HKDF384;
+with SPARKTLSCrypto.P256;
+with SPARKTLSCrypto.P256.Point;
+with SPARKTLSCrypto.AES_GCM;
+with SPARKTLSCrypto.GHASH_Dispatch;
+with SPARKTLSCrypto.ChaCha20_Poly1305;
 with SPARKTLSCrypto.Base64;
+with SPARKNaCl.Core;
+with SPARKNaCl.AES;
+with SPARKNaCl.Hashing.SHA256;
+with SPARKNaCl.Hashing.SHA384;
 
 procedure Residue_Scan is
    Scan_Bytes : constant := 262_144;   --  256 KB below the harness
@@ -379,6 +391,67 @@ procedure Residue_Scan is
    HMAC_IPad : aliased constant Byte_Seq := Make_Pad (HMAC_Key, 16#36#);
    HMAC_OPad : aliased constant Byte_Seq := Make_Pad (HMAC_Key, 16#5C#);
 
+   --  HMAC-SHA-384: key and 128-byte ipad/opad must not survive on stack.
+   HMAC384_Key : aliased constant Byte_Seq := Rand (48);
+   HMAC384_Msg : constant Byte_Seq (0 .. 31) := (others => 16#44#);
+   HMAC384_Out : SPARKNaCl.Hashing.SHA384.Digest;
+   function Make_Pad128 (K : Byte_Seq; X : Byte) return Byte_Seq is
+      P : Byte_Seq (0 .. 127) := (others => X);
+   begin
+      for I in K'Range loop
+         P (I) := P (I) xor K (I);
+      end loop;
+      return P;
+   end Make_Pad128;
+   HMAC384_IPad : aliased constant Byte_Seq := Make_Pad128 (HMAC384_Key, 16#36#);
+   HMAC384_OPad : aliased constant Byte_Seq := Make_Pad128 (HMAC384_Key, 16#5C#);
+
+   --  HKDF-SHA-256 & HKDF-SHA-384: IKM/PRK must not survive on stack.
+   HKDF_IKM   : aliased constant Byte_Seq := Rand (32);
+   HKDF_Salt  : constant Byte_Seq (0 .. 31) := (others => 16#22#);
+   HKDF_Info  : constant Byte_Seq (0 .. 15) := (others => 16#33#);
+   HKDF_PRK   : SPARKNaCl.Hashing.SHA256.Digest;
+   HKDF_OKM   : SPARKTLSCrypto.HKDF.OKM_Seq (0 .. 63);
+   HKDF384_IKM : aliased constant Byte_Seq := Rand (48);
+   HKDF384_PRK : SPARKNaCl.Hashing.SHA384.Digest;
+   HKDF384_OKM : SPARKTLSCrypto.HKDF384.OKM384_Seq (0 .. 95);
+
+   --  P-256 ECDHE blinded: scalar must not survive on stack.
+   P256_Peer_Pt : SPARKTLSCrypto.P256.Point.P256_Jacobian;
+   P256_Work_Pt : SPARKTLSCrypto.P256.Point.P256_Jacobian;
+
+   --  AES-128-GCM one-shot & prepared: key, H, H^2 & plaintext must not survive on stack.
+   GCM_Key_Raw : aliased constant Byte_Seq := Rand (16);
+   GCM_Key     : SPARKNaCl.AES.AES128_Key;
+   GCM_Nonce   : constant Bytes_12 := (others => 16#11#);
+   GCM_AAD     : constant Byte_Seq (0 .. 12) := (others => 16#22#);
+   GCM_Plain   : aliased constant Byte_Seq := Rand (64);
+   GCM_CT      : Byte_Seq (0 .. 63);
+   GCM_Tag     : Bytes_16;
+   GCM_Prep    : SPARKTLSCrypto.AES_GCM.Prepared_Key;
+   GCM_Plain256 : aliased constant Byte_Seq := Rand (256);
+   GCM_Buf256  : Byte_Seq (0 .. 255);
+   function Compute_GCM_H return Byte_Seq is
+      RK       : constant SPARKNaCl.AES.AES128_Round_Keys :=
+        SPARKNaCl.AES.Key_Expansion (GCM_Key);
+      Zero_Blk : constant Bytes_16 := (others => 0);
+      H_Out    : Bytes_16;
+   begin
+      SPARKNaCl.AES.Cipher (H_Out, Zero_Blk, RK);
+      return Byte_Seq (H_Out);
+   end Compute_GCM_H;
+   GCM_H       : aliased Byte_Seq := (0 .. 15 => 0);
+   GCM_H2      : aliased Byte_Seq := (0 .. 15 => 0);
+
+   --  ChaCha20-Poly1305: key & plaintext must not survive on stack.
+   CC_Key_Raw : aliased constant Byte_Seq := Rand (32);
+   CC_Key     : SPARKNaCl.Core.ChaCha20_Key;
+   CC_Nonce   : constant SPARKNaCl.Core.ChaCha20_IETF_Nonce := (others => 16#66#);
+   CC_AAD     : constant Byte_Seq (0 .. 12) := (others => 16#77#);
+   CC_Plain   : aliased constant Byte_Seq := Rand (1088);
+   CC_Buf     : Byte_Seq (0 .. 1087);
+   CC_Tag     : Bytes_16;
+
    --  Base64.Decode: decoded sextets of secret bytes must not survive on stack.
    B64_Plain : constant Byte_Seq (0 .. 31) := Rand (32);
    function Make_B64 (P : Byte_Seq) return SPARKTLSCrypto.Base64.Base64_String is
@@ -477,6 +550,44 @@ procedure Residue_Scan is
    begin
       SPARKTLSCrypto.MAC.HMAC_SHA_256 (HMAC_Out, HMAC_Msg, HMAC_Key);
    end Case_HMAC;
+   procedure Case_HMAC384 is
+   begin
+      SPARKTLSCrypto.HMAC384.HMAC_SHA_384 (HMAC384_Out, HMAC384_Msg, HMAC384_Key);
+   end Case_HMAC384;
+   procedure Case_HKDF is
+   begin
+      SPARKTLSCrypto.HKDF.Extract (HKDF_PRK, HKDF_IKM, HKDF_Salt);
+      SPARKTLSCrypto.HKDF.Expand (HKDF_OKM, HKDF_PRK, HKDF_Info);
+   end Case_HKDF;
+   procedure Case_HKDF384 is
+   begin
+      SPARKTLSCrypto.HKDF384.Extract (HKDF384_PRK, HKDF384_IKM, HKDF_Salt);
+      SPARKTLSCrypto.HKDF384.Expand (HKDF384_OKM, HKDF384_PRK, HKDF_Info);
+   end Case_HKDF384;
+   procedure Case_P256_ECDHE is
+   begin
+      P256_Work_Pt := P256_Peer_Pt;
+      SPARKTLSCrypto.P256.Point.P256_Mul_Blinded (P256_Work_Pt, Bytes_32 (P256_D), P256_Blind);
+   end Case_P256_ECDHE;
+   procedure Case_AES_GCM is
+   begin
+      SPARKTLSCrypto.AES_GCM.Encrypt
+        (GCM_CT, GCM_Tag, GCM_Plain, GCM_Nonce, GCM_Key, GCM_AAD);
+   end Case_AES_GCM;
+   procedure Case_AES_GCM_Prep is
+   begin
+      GCM_Buf256 := GCM_Plain256;
+      SPARKTLSCrypto.AES_GCM.Prepare_128 (GCM_Prep, GCM_Key);
+      SPARKTLSCrypto.AES_GCM.Encrypt_Prepared
+        (GCM_Buf256, GCM_Tag, GCM_Nonce, GCM_Prep, GCM_AAD);
+      SPARKTLSCrypto.AES_GCM.Clear (GCM_Prep);
+   end Case_AES_GCM_Prep;
+   procedure Case_ChaCha is
+   begin
+      CC_Buf := CC_Plain;
+      SPARKTLSCrypto.ChaCha20_Poly1305.Encrypt_InPlace
+        (CC_Buf, CC_Tag, CC_Nonce, CC_Key, CC_AAD);
+   end Case_ChaCha;
    procedure Case_Base64 is
    begin
       SPARKTLSCrypto.Base64.Decode (B64_Encoded, B64_Out, B64_Out_Len);
@@ -499,6 +610,12 @@ procedure Residue_Scan is
 begin
    SPARKTLSCrypto.Ed25519.Keypair (Ed_Seed, Ed_PK, Ed_SK);
    SPARKTLSCrypto.P384.Point.P384_Mulgen (P384_Peer_PK, P384_K);
+   SPARKTLSCrypto.P256.Point.P256_Mulgen (P256_Peer_Pt, P256_K, 32);
+   SPARKNaCl.AES.Construct (GCM_Key, Bytes_16 (GCM_Key_Raw));
+   GCM_H := Compute_GCM_H;
+   GCM_H2 := Byte_Seq (SPARKTLSCrypto.GHASH_Dispatch.GF128_Mul
+                         (Bytes_16 (GCM_H), Bytes_16 (GCM_H)));
+   SPARKNaCl.Core.Construct (CC_Key, Bytes_32 (CC_Key_Raw));
    RSA_CRT.Valid := True;
    RSA_CRT.Prime_Len := 128;
    RSA_CRT.P (0 .. 127) := K_P;   RSA_CRT.Q (0 .. 127) := K_Q;
@@ -517,6 +634,15 @@ begin
    Run ("Ed25519 sign      ", Case_Ed25519'Access, (Ed_Seed_N'Access, Ed_Hash'Access), "1=seed 2=scalar||prefix");
    Run ("Ed25519 keypair   ", Case_Ed25519_Keypair'Access, (Ed_Seed_N'Access, Ed_Hash'Access), "1=seed 2=scalar||prefix");
    Run ("HMAC-SHA-256      ", Case_HMAC'Access, (HMAC_Key'Access, HMAC_IPad'Access, HMAC_OPad'Access), "1=key 2=ipad 3=opad");
+   Run ("HMAC-SHA-384      ", Case_HMAC384'Access, (HMAC384_Key'Access, HMAC384_IPad'Access, HMAC384_OPad'Access), "1=key 2=ipad 3=opad");
+   Run ("HKDF-SHA-256      ", Case_HKDF'Access, (1 => HKDF_IKM'Access), "1=ikm");
+   Run ("HKDF-SHA-384      ", Case_HKDF384'Access, (1 => HKDF384_IKM'Access), "1=ikm");
+   Run ("P-256 ECDHE blind ", Case_P256_ECDHE'Access, (1 => P256_D'Access), "1=sk");
+   Run ("AES-128-GCM enc   ", Case_AES_GCM'Access, (GCM_Key_Raw'Access, GCM_Plain'Access), "1=key 2=plain");
+   Run ("AES-128-GCM prep  ", Case_AES_GCM_Prep'Access,
+        (GCM_Key_Raw'Access, GCM_H'Access, GCM_H2'Access, GCM_Plain256'Access),
+        "1=key 2=H 3=H^2 4=plain256");
+   Run ("ChaCha20-Poly1305 ", Case_ChaCha'Access, (CC_Key_Raw'Access, CC_Plain'Access), "1=key 2=plain");
    Run ("Base64 decode     ", Case_Base64'Access, (1 => B64_Sextets'Access), "1=decoded sextets");
    Run ("HMAC_DRBG seed+gen ", Case_DRBG'Access, (DRBG_Entropy'Access, DRBG_Nonce'Access, DRBG_V1'Access),
         "1=entropy 2=nonce 3=V after first request");

@@ -70,7 +70,9 @@ is
       A, B : in  Limbs_4;
       M    : in  Limbs_4;
       M0I  : in  Word)
-   with Pre => SPARKTLSCrypto.CPU.Has_BMI2_ADX,
+   with Pre => SPARKTLSCrypto.CPU.Has_BMI2_ADX
+               and then M (0) mod 2 = 1
+               and then M (3) >= 2**63,
         Always_Terminates;
 
 end SPARKTLSCrypto.BigNat64_ADX;

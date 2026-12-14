@@ -39,6 +39,7 @@ is
             pragma Loop_Invariant (OKM (0 .. I)'Initialized);
          end loop;
       end if;
+
    end Expand;
 
 end SPARKTLSCrypto.HKDF;

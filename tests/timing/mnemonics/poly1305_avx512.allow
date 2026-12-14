@@ -1,14 +1,17 @@
 add
 and
 call
+cltq
 cmp
+cmpb
 cpuid
 imul
+jae
+jb
 jbe
 jg
 jge
 jl
-jle
 jmp
 jne
 lea
@@ -26,6 +29,7 @@ pop
 push
 ret
 sar
+setg
 shl
 shr
 sub
@@ -34,7 +38,6 @@ vmovdqa
 vmovdqa64
 vmovdqu
 vmovdqu64
-vmovq
 vpaddq
 vpandq
 vpbroadcastq
@@ -42,7 +45,7 @@ vpmuludq
 vpsllq
 vpsrlq
 vpxor
-vpxord
+vxorps
 vzeroupper
 xchg
 xgetbv

@@ -2,12 +2,16 @@ add
 and
 bswap
 call
+cmp
 cpuid
+jae
+jb
 lea
 mov
 movaps
 movdqa
 movdqu
+movq
 nop
 nopl
 nopw
@@ -27,3 +31,5 @@ pxor
 ret
 shr
 sub
+xchg
+xor

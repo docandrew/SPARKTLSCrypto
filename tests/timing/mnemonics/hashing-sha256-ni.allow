@@ -13,7 +13,6 @@ jb
 jbe
 je
 jg
-jge
 jl
 jle
 jmp

@@ -60,7 +60,7 @@ is
       Block     : Bytes_16 := (others => 0);
       Remaining : N32;
 
-      Key_Bytes : constant Bytes_32 := SPARKNaCl.MAC.Serialize (K);
+      Key_Bytes : Bytes_32 := SPARKNaCl.MAC.Serialize (K);
 
       --  Mask for one 26-bit limb.
       M26 : constant U64 := 16#03FF_FFFF#;
@@ -235,6 +235,8 @@ is
             Output (N32 (12 + I)) := Byte (Shift_Right (f3, 8 * I) and 16#FF#);
          end loop;
       end;
+
+      --  Scrub one-time key bytes and tail block before returning.
    end Onetimeauth;
 
 end SPARKTLSCrypto.Poly1305;

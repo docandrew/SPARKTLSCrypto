@@ -259,6 +259,13 @@ is
 
       Process_Block (Ctx.State, Ctx.Buffer, 0);
       State_To_Digest (Output, Ctx.State);
+      --  Scrub caller-owned in-out hash context before returning (M-5).
+      pragma Warnings (GNATprove, Off, "statement has no effect");
+      pragma Warnings (GNATprove, Off, "*is set by*");
+      SPARKNaCl.Sanitize (Ctx.Buffer);
+      pragma Warnings (GNATprove, On, "*is set by*");
+      pragma Warnings (GNATprove, On, "statement has no effect");
+      Init (Ctx);
    end Final;
 
    ----------------------------------------------------------------------------

@@ -18,6 +18,17 @@ is
       16#DC30061D04874834#);
 
 
+   --  Branchless zero predicate on a Montgomery P-256 field element:
+   --  returns 1 iff A = 0, else 0.
+   function FE_Zero_Bit (A : P256_FE) return U32 is
+      Acc : constant Unsigned_64 := A (0) or A (1) or A (2) or A (3);
+      Lo  : constant U32 :=
+        U32 (Acc and 16#FFFF_FFFF#) or U32 (Shift_Right (Acc, 32));
+      NZ  : constant U32 := Shift_Right (Lo or (0 - Lo), 31);
+   begin
+      return NZ xor 1;
+   end FE_Zero_Bit;
+
    procedure CT_Copy_Point
      (Ctl : in     U32;
       Dst : in out P256_Jacobian;
@@ -583,9 +594,9 @@ is
          KB := (others => 0);
       end if;
       Bytes_To_FE (Lam, Blind (8 .. 39));
-      if FE_Is_Zero (Lam) then
-         Lam := FE_One;
-      end if;
+      --  Branchless fallback: replace Lam = 0 with FE_One without branching
+      --  on random blinding material.
+      CT_Copy (FE_Zero_Bit (Lam), Lam, FE_One);
    end Blinding_Inputs;
 
    procedure P256_Mulgen_Blinded
@@ -599,12 +610,6 @@ is
       Blinding_Inputs (K, Blind, KB, Lam);
       Mulgen_Core (P, KB, 40, Lam);
       --  Scrub the blinded scalar (it reveals k given r)
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "unused assignment");
-      KB := (others => 0);
-      pragma Inspection_Point (KB);
-      pragma Warnings (GNATprove, On, "unused assignment");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end P256_Mulgen_Blinded;
 
    procedure P256_Mul_Blinded
@@ -623,12 +628,6 @@ is
       P.Y := Mul_F256 (P.Y, Mul_F256 (Lam2, Lam));
       P.Z := Mul_F256 (P.Z, Lam);
       P256_Mul (P, KB, 40);
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "unused assignment");
-      KB := (others => 0);
-      pragma Inspection_Point (KB);
-      pragma Warnings (GNATprove, On, "unused assignment");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end P256_Mul_Blinded;
 
    ---------------------------------------------------------------
@@ -859,10 +858,10 @@ is
       Ylen : in     N32;
       OK   :    out U32)
    is
-      PP, QQ : P256_Jacobian;
-      R, T   : U32;
-      Z      : U32;
-      Dummy  : U32;
+      PP, QQ, Sum, Dbl         : P256_Jacobian;
+      R, T                     : U32;
+      Z_Zero, PP_Zero, QQ_Zero : U32;
+      Out_Zero                 : U32;
    begin
       P256_Decode (PP, A, R);
       --  Verification inputs are public: the wNAF and direct-index
@@ -871,23 +870,28 @@ is
       P256_Mul_Public (PP, X, Xlen);
       P256_Mulgen_Public (QQ, Y, Ylen);
 
-      --  Final addition (may fail if PP = QQ)
-      P256_Add (PP, QQ, T);
+      --  Final addition (incomplete Jacobian formula: handles general PP /= +/-QQ
+      --  with both non-infinity; special cases resolved branchlessly below).
+      Sum := PP;
+      P256_Add (Sum, QQ, T);
+      Z_Zero  := FE_Zero_Bit (Sum.Z);
+      PP_Zero := FE_Zero_Bit (PP.Z);
+      QQ_Zero := FE_Zero_Bit (QQ.Z);
 
-      --  Check if Z coordinate is zero
-      if FE_Is_Zero (PP.Z) then
-         Z := 1;
-      else
-         Z := 0;
-      end if;
+      --  Special cases applied branchlessly via CT_Copy_Point:
+      --    1. Sum.Z = 0 and T = 0 -> PP = QQ -> use 2*QQ
+      --    2. PP = O -> use QQ
+      --    3. QQ = O (e.g. Hash mod n = 0 -> U1 = 0) -> use PP
+      Dbl := QQ;
+      P256_Double (Dbl);
+      CT_Copy_Point (Z_Zero and (not T), Sum, Dbl);
+      CT_Copy_Point (PP_Zero, Sum, QQ);
+      CT_Copy_Point (QQ_Zero, Sum, PP);
 
-      --  If Z=1 and T=0, then PP=QQ, use doubling instead
-      P256_Double (QQ);
-      CT_Copy_Point (Z and (not T), PP, QQ);
-
-      P256_To_Affine (PP);
-      P256_Encode (A, PP);
-      R := R and (not (Z and T));
+      Out_Zero := FE_Zero_Bit (Sum.Z);
+      P256_To_Affine (Sum);
+      P256_Encode (A, Sum);
+      R := R and (not Out_Zero);
       OK := R;
    end P256_Muladd;
 

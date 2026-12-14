@@ -14,14 +14,6 @@ is
    package FS renames SPARKTLSCrypto.Fiat_P384_Scalar;
    subtype Scalar_FE is FS.FE;
 
-   procedure Sanitize_Scalar (X : out Scalar_FE)
-   with Global => null, No_Inline
-   is
-   begin
-      X := (others => 0);
-      pragma Inspection_Point (X);
-   end Sanitize_Scalar;
-
    --  Returns True iff 48-byte big-endian Src is in [1, n - 1]
    function Scalar_In_Range (Src : Byte_Seq) return Boolean
    with Pre => Src'Length = 48
@@ -78,15 +70,6 @@ is
 
       Dst := FS.To_Montgomery (Raw);
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "unused assignment");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (LE);
-      Sanitize_Scalar (Raw);
-      Sanitize_Scalar (Diff);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "unused assignment");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Bytes_To_Scalar_Mont;
 
    procedure Scalar_Mont_To_Bytes
@@ -180,21 +163,6 @@ is
 
       D := Acc;
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      for I in T'Range loop
-         Sanitize_Scalar (T (I));
-      end loop;
-      Sanitize_Scalar (X2);
-      Sanitize_Scalar (X3);
-      Sanitize_Scalar (X6);
-      Sanitize_Scalar (X12);
-      Sanitize_Scalar (X24);
-      Sanitize_Scalar (X48);
-      Sanitize_Scalar (X96);
-      Sanitize_Scalar (Acc);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Inv_Mod_N;
 
    ---------------------------------------------------------------
@@ -299,20 +267,14 @@ is
          for I in R_Out'Range loop
             R_Out (I) := R_Out (I) and Good_Byte;
             S_Out (I) := S_Out (I) and Good_Byte;
+            pragma Loop_Invariant
+              (if Good_Mask = 0 then
+                 (for all J in R_Out'First .. I =>
+                    R_Out (J) = 0 and then S_Out (J) = 0));
          end loop;
          OK := Good_Mask /= 0;
       end if;
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (PK_Nonce);
-      Sanitize_Scalar (K_Mont);
-      Sanitize_Scalar (D_Mont);
-      Sanitize_Scalar (K_Inv);
-      Sanitize_Scalar (RD_Mont);
-      Sanitize_Scalar (Sum_Mont);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Sign;
 
    procedure Public_Key
