@@ -403,9 +403,9 @@ def constants(isa, steps):
 def regions():
     """name -> (file, text)."""
     out = {}
-    ni = "src/sparktlscrypto-aes_ni.adb"
-    avx2 = "src/sparktlscrypto-aes_gcm_avx2.adb"
-    avx512 = "src/sparktlscrypto-aes_gcm_avx512.adb"
+    ni = "src/arch/x86_64/sparktlscrypto-aes_ni.adb"
+    avx2 = "src/arch/x86_64/sparktlscrypto-aes_gcm_avx2.adb"
+    avx512 = "src/arch/x86_64/sparktlscrypto-aes_gcm_avx512.adb"
     out["aes_ni constants"] = (ni, constants(XMM, 4))
     out["avx2 constants"] = (avx2, constants(YMM, 16))
     out["avx512 constants"] = (avx512, constants(ZMM, 32))

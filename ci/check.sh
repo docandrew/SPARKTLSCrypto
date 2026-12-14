@@ -20,3 +20,5 @@ ci/field25519.sh
 ci/base25519.sh
 ci/kat.sh
 ci/residue.sh
+SPARKTLSCRYPTO_ASM=disabled ci/smoke.sh
+SPARKTLSCRYPTO_ASM=disabled SPARKTLSCRYPTO_U128=emulated ci/smoke.sh

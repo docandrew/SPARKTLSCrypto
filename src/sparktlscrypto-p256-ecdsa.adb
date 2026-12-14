@@ -10,6 +10,7 @@ with SPARKTLSCrypto.P256.Point; use SPARKTLSCrypto.P256.Point;
 with SPARKTLSCrypto.BigNat64;
 with SPARKTLSCrypto.BigNat64_ADX;
 with SPARKTLSCrypto.CPU;
+with SPARKTLSCrypto.U128; use SPARKTLSCrypto.U128;
 
 package body SPARKTLSCrypto.P256.ECDSA with
    SPARK_Mode => On
@@ -110,20 +111,20 @@ is
      (D    : out Scalar_Wide;
       A, B : in  Scalar_64)
    is
-      W : Unsigned_128;
-      CC : Unsigned_128;
+      W  : Uint128;
+      CC : Uint128;
    begin
       D := (others => 0);
 
       for I in 0 .. 3 loop
-         CC := 0;
+         CC := Zero;
          for J in 0 .. 3 loop
-            W := Unsigned_128 (A (I)) * Unsigned_128 (B (J))
-                 + Unsigned_128 (D (I + J)) + CC;
-            D (I + J) := Unsigned_64 (W and 16#FFFF_FFFF_FFFF_FFFF#);
+            W := To_U128 (A (I)) * To_U128 (B (J))
+                 + To_U128 (D (I + J)) + CC;
+            D (I + J) := To_U64 (W);
             CC := Shift_Right (W, 64);
          end loop;
-         D (I + 4) := Unsigned_64 (CC);
+         D (I + 4) := To_U64 (CC);
       end loop;
    end Mul_Wide;
 
@@ -148,16 +149,16 @@ is
       A, B   : in  Scalar_64;
       Borrow : out Unsigned_64)
    is
-      W  : Unsigned_128;
-      CC : Unsigned_128 := 0;
+      W  : Uint128;
+      CC : Uint128 := Zero;
    begin
       for I in 0 .. 3 loop
-         W := Unsigned_128 (A (I)) - Unsigned_128 (B (I)) - CC;
-         D (I) := Unsigned_64 (W and 16#FFFF_FFFF_FFFF_FFFF#);
+         W := To_U128 (A (I)) - To_U128 (B (I)) - CC;
+         D (I) := To_U64 (W);
          --  Borrow: if W < 0 (bit 64 set in two's complement)
          CC := Shift_Right (W, 127);  -- sign bit of 128-bit
       end loop;
-      Borrow := Unsigned_64 (CC);
+      Borrow := To_U64 (CC);
    end Sub_Scalar;
 
    ---------------------------------------------------------------
@@ -194,27 +195,27 @@ is
       R4 : Unsigned_64;  --  5th limb of R (bits 256..319)
       Borrow : Unsigned_64;
 
-      W  : Unsigned_128;
-      CC : Unsigned_128;
+      W  : Uint128;
+      CC : Uint128;
    begin
       --  Step 1: Compute T * mu (8 × 5 schoolbook)
       for I in 0 .. 7 loop
-         CC := 0;
+         CC := Zero;
          for J in 0 .. 4 loop
             declare
                K : constant Integer := I + J;
             begin
                if K <= 13 then
-                  W := Unsigned_128 (T (I)) * Unsigned_128 (Mu64 (J))
-                       + Unsigned_128 (TM (K)) + CC;
-                  TM (K) := Unsigned_64 (W and 16#FFFF_FFFF_FFFF_FFFF#);
+                  W := To_U128 (T (I)) * To_U128 (Mu64 (J))
+                       + To_U128 (TM (K)) + CC;
+                  TM (K) := To_U64 (W);
                   CC := Shift_Right (W, 64);
                else
-                  CC := 0;
+                  CC := Zero;
                end if;
             end;
          end loop;
-         TM (I + 5) := TM (I + 5) + Unsigned_64 (CC);
+         TM (I + 5) := TM (I + 5) + To_U64 (CC);
       end loop;
 
       --  Step 2: Extract quotient q = limbs 8..11 of T*mu
@@ -225,35 +226,35 @@ is
       --  We only need the low 8 limbs since r < 3n < 2^258
       QN := (others => 0);
       for I in 0 .. 3 loop
-         CC := 0;
+         CC := Zero;
          for J in 0 .. 3 loop
             declare
                K : constant Integer := I + J;
             begin
                if K <= 7 then
-                  W := Unsigned_128 (Q (I)) * Unsigned_128 (N64 (J))
-                       + Unsigned_128 (QN (K)) + CC;
-                  QN (K) := Unsigned_64 (W and 16#FFFF_FFFF_FFFF_FFFF#);
+                  W := To_U128 (Q (I)) * To_U128 (N64 (J))
+                       + To_U128 (QN (K)) + CC;
+                  QN (K) := To_U64 (W);
                   CC := Shift_Right (W, 64);
                end if;
             end;
          end loop;
-         QN (I + 4) := QN (I + 4) + Unsigned_64 (CC);
+         QN (I + 4) := QN (I + 4) + To_U64 (CC);
       end loop;
 
       --  Step 4: r = T - q*n (5 limbs, since R < 3n < 2^258)
       declare
-         BW : Unsigned_128;
-         BC : Unsigned_128 := 0;
+         BW : Uint128;
+         BC : Uint128 := Zero;
       begin
          for I in 0 .. 3 loop
-            BW := Unsigned_128 (T (I)) - Unsigned_128 (QN (I)) - BC;
-            R (I) := Unsigned_64 (BW and 16#FFFF_FFFF_FFFF_FFFF#);
+            BW := To_U128 (T (I)) - To_U128 (QN (I)) - BC;
+            R (I) := To_U64 (BW);
             BC := Shift_Right (BW, 127);
          end loop;
          --  5th limb
-         BW := Unsigned_128 (T (4)) - Unsigned_128 (QN (4)) - BC;
-         R4 := Unsigned_64 (BW and 16#FFFF_FFFF_FFFF_FFFF#);
+         BW := To_U128 (T (4)) - To_U128 (QN (4)) - BC;
+         R4 := To_U64 (BW);
       end;
 
       --  Step 5: Conditional subtract n (at most twice).
@@ -316,16 +317,16 @@ is
      (D    : out Scalar_64;
       A, B : in  Scalar_64)
    is
-      W  : Unsigned_128;
-      CC : Unsigned_128 := 0;
+      W  : Uint128;
+      CC : Uint128 := Zero;
       Sum : Scalar_64;
       Tmp : Scalar_64;
       Borrow : Unsigned_64;
    begin
       --  Sum = A + B
       for I in 0 .. 3 loop
-         W := Unsigned_128 (A (I)) + Unsigned_128 (B (I)) + CC;
-         Sum (I) := Unsigned_64 (W and 16#FFFF_FFFF_FFFF_FFFF#);
+         W := To_U128 (A (I)) + To_U128 (B (I)) + CC;
+         Sum (I) := To_U64 (W);
          CC := Shift_Right (W, 64);
       end loop;
       --  Try subtract n.
@@ -338,7 +339,7 @@ is
       --  CC is 0 or 1 (carry-out of 2^64 add chain), Borrow is 0 or 1.
       declare
          Use_Tmp : constant Unsigned_64 :=
-           Unsigned_64 (CC) or (Borrow xor 1);
+           To_U64 (CC) or (Borrow xor 1);
          Mask    : constant Unsigned_64 := -Use_Tmp;
       begin
          for I in 0 .. 3 loop
@@ -368,8 +369,6 @@ is
    --  -n^-1 mod 2^64
    N0I : constant Unsigned_64 := 16#CCD1_C8AA_EE00_BC4F#;
 
-   Mask64 : constant Unsigned_128 := 16#FFFF_FFFF_FFFF_FFFF#;
-
    --  Word-by-word CIOS on four limbs with one final conditional
    --  subtraction, the shape of BigNat64.Monty_Mul without its
    --  Max_Words record. All arithmetic is on modular types; every
@@ -380,36 +379,36 @@ is
       A, B : in  Scalar_64)
    is
       T   : array (0 .. 5) of Unsigned_64 := (others => 0);
-      C   : Unsigned_128;
+      C   : Uint128;
       M   : Unsigned_64;
-      Borrow, CC : Unsigned_128 := 0;
+      Borrow, CC : Uint128 := Zero;
       Ctl : Unsigned_64;
    begin
       for I in 0 .. 3 loop
          --  T := T + A (I) * B
-         C := 0;
+         C := Zero;
          for J in 0 .. 3 loop
-            C := Unsigned_128 (T (J))
-                 + Unsigned_128 (A (I)) * Unsigned_128 (B (J)) + C;
-            T (J) := Unsigned_64 (C and Mask64);
+            C := To_U128 (T (J))
+                 + To_U128 (A (I)) * To_U128 (B (J)) + C;
+            T (J) := To_U64 (C and Mask64);
             C := Shift_Right (C, 64);
          end loop;
-         C := Unsigned_128 (T (4)) + C;
-         T (4) := Unsigned_64 (C and Mask64);
-         T (5) := T (5) + Unsigned_64 (Shift_Right (C, 64));
+         C := To_U128 (T (4)) + C;
+         T (4) := To_U64 (C and Mask64);
+         T (5) := T (5) + To_U64 (Shift_Right (C, 64));
          --  T := (T + m * n) / 2^64 with m chosen so the low word cancels
          M := T (0) * N0I;
-         C := Unsigned_128 (T (0)) + Unsigned_128 (M) * Unsigned_128 (N64 (0));
+         C := To_U128 (T (0)) + To_U128 (M) * To_U128 (N64 (0));
          C := Shift_Right (C, 64);
          for J in 1 .. 3 loop
-            C := Unsigned_128 (T (J))
-                 + Unsigned_128 (M) * Unsigned_128 (N64 (J)) + C;
-            T (J - 1) := Unsigned_64 (C and Mask64);
+            C := To_U128 (T (J))
+                 + To_U128 (M) * To_U128 (N64 (J)) + C;
+            T (J - 1) := To_U64 (C and Mask64);
             C := Shift_Right (C, 64);
          end loop;
-         C := Unsigned_128 (T (4)) + C;
-         T (3) := Unsigned_64 (C and Mask64);
-         T (4) := T (5) + Unsigned_64 (Shift_Right (C, 64));
+         C := To_U128 (T (4)) + C;
+         T (3) := To_U64 (C and Mask64);
+         T (4) := T (5) + To_U64 (Shift_Right (C, 64));
          T (5) := 0;
       end loop;
 
@@ -417,22 +416,22 @@ is
       --  masked subtraction, both over every limb.
       for J in 0 .. 3 loop
          declare
-            Diff : constant Unsigned_128 :=
-              Unsigned_128 (T (J)) - Unsigned_128 (N64 (J)) - Borrow;
+            Diff : constant Uint128 :=
+              To_U128 (T (J)) - To_U128 (N64 (J)) - Borrow;
          begin
-            Borrow := Shift_Right (Diff, 127) and 1;
+            Borrow := Shift_Right (Diff, 127) and One;
          end;
       end loop;
       Ctl := SPARKTLSCrypto.BigNat64.CT_Neq (T (4), 0) or
-             SPARKTLSCrypto.BigNat64.CT_Not (Unsigned_64 (Borrow));
+             SPARKTLSCrypto.BigNat64.CT_Not (To_U64 (Borrow));
       for J in 0 .. 3 loop
          declare
-            Diff : constant Unsigned_128 :=
-              Unsigned_128 (T (J)) - Unsigned_128 (N64 (J)) - CC;
+            Diff : constant Uint128 :=
+              To_U128 (T (J)) - To_U128 (N64 (J)) - CC;
          begin
             D (J) := SPARKTLSCrypto.BigNat64.CT_Mux
-              (Ctl, Unsigned_64 (Diff and Mask64), T (J));
-            CC := Shift_Right (Diff, 127) and 1;
+              (Ctl, To_U64 (Diff and Mask64), T (J));
+            CC := Shift_Right (Diff, 127) and One;
          end;
       end loop;
       --  Scrub: to flow analysis these are dead stores, which is the point.

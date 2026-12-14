@@ -29,6 +29,7 @@ with SPARKTLSCrypto.P384.Fixed_Base;
 with SPARKTLSCrypto.P384.Point;
 with SPARKTLSCrypto.RFC6979;
 with SPARKTLSCrypto.RSA;
+with SPARKTLSCrypto.U128;
 with SPARKTLSCrypto.X25519;
 
 procedure Smoke_Tests is
@@ -999,7 +1000,72 @@ procedure Smoke_Tests is
                (Hash => Hash, Modulus => N, Mod_Len => 257, Exponent => 0,
                 Signature => Sig_PSS, Sig_Len => 257));
    end Test_RSA_Verify;
+
+   procedure Test_U128 is
+      use SPARKTLSCrypto.U128;
+      Max64 : constant Unsigned_64 := Unsigned_64'Last;
+      All1  : constant Uint128 := Make (Max64, Max64);
+      V     : constant Uint128 :=
+        Make (16#FEDC_BA98_7654_3210#, 16#0123_4567_89AB_CDEF#);
+   begin
+      Check ("u128 Make / To_U128 / To_U64",
+             To_U128 (16#DEAD_BEEF_CAFE_BABE#) =
+               Make (0, 16#DEAD_BEEF_CAFE_BABE#)
+             and then To_U64 (Make (16#AAAA_BBBB_CCCC_DDDD#,
+                                    16#1122_3344_5566_7788#)) =
+                        16#1122_3344_5566_7788#
+             and then To_U64 (Mask64) = Max64
+             and then Make (0, 0) = Zero
+             and then Make (0, 1) = One);
+
+      Check ("u128 add carry bit 63->64",
+             Make (0, Max64) + One = Make (1, 0)
+             and then Make (1, Max64) + Make (2, 1) = Make (4, 0));
+      Check ("u128 add 128-bit wrap",
+             All1 + One = Zero);
+
+      Check ("u128 sub borrow bit 64->63",
+             Make (1, 0) - One = Make (0, Max64)
+             and then Make (5, 0) - Make (2, 1) = Make (2, Max64));
+      Check ("u128 sub 128-bit wrap",
+             Zero - One = All1);
+
+      Check ("u128 mul 64x64 and 128-bit wrap",
+             To_U128 (Max64) * To_U128 (Max64) = Make (Max64 - 1, 1)
+             and then Make (1, 0) * Make (1, 0) = Zero
+             and then Make (16#1234_5678_9ABC_DEF0#, 16#FEDC_BA98_7654_3210#)
+                      * Make (16#0FED_CBA9_8765_4321#, 16#0123_4567_89AB_CDEF#)
+                        = Make (16#996E_E157_36E6_CD62#,
+                                16#2236_D88F_E561_8CF0#));
+
+      Check ("u128 and Mask64 / arbitrary mask",
+             (Make (16#AAAA_AAAA_AAAA_AAAA#, 16#5555_5555_5555_5555#)
+                and Mask64) = Make (0, 16#5555_5555_5555_5555#)
+             and then (Make (16#F0F0_0F0F_AA55_1234#,
+                             16#0F0F_F0F0_55AA_5678#)
+                       and Make (16#FF00_FF00_F0F0_FFFF#,
+                                 16#00FF_00FF_0F0F_FF00#)) =
+                        Make (16#F000_0F00_A050_1234#,
+                              16#000F_00F0_050A_5600#));
+
+      Check ("u128 shift_right 0/1/51/63/64/65/127/128/200",
+             Shift_Right (V, 0) = V
+             and then Shift_Right (V, 1) =
+               Make (16#7F6E_5D4C_3B2A_1908#, 16#0091_A2B3_C4D5_E6F7#)
+             and then Shift_Right (V, 51) =
+               Make (16#0000_0000_0000_1FDB#, 16#9753_0ECA_8642_0024#)
+             and then Shift_Right (V, 63) =
+               Make (16#0000_0000_0000_0001#, 16#FDB9_7530_ECA8_6420#)
+             and then Shift_Right (V, 64) =
+               Make (16#0000_0000_0000_0000#, 16#FEDC_BA98_7654_3210#)
+             and then Shift_Right (V, 65) =
+               Make (16#0000_0000_0000_0000#, 16#7F6E_5D4C_3B2A_1908#)
+             and then Shift_Right (V, 127) = One
+             and then Shift_Right (V, 128) = Zero
+             and then Shift_Right (V, 200) = Zero);
+   end Test_U128;
 begin
+   Test_U128;
    Test_ADX_Tiers;
    Test_SHA256;
    Test_HMAC_HKDF;

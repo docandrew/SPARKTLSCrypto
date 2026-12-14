@@ -7,8 +7,18 @@ cd "$ROOT"
 export ALR_NON_INTERACTIVE=1
 export NO_COLOR=1
 
+ASM_MODE="${SPARKTLSCRYPTO_ASM:-enabled}"
+U128_MODE="${SPARKTLSCRYPTO_U128:-native}"
+
+case "$ASM_MODE/$U128_MODE" in
+  enabled/native)   DIR_SUFFIX="" ;;
+  enabled/emulated) DIR_SUFFIX="/emulated" ;;
+  */native)         DIR_SUFFIX="/${ASM_MODE}" ;;
+  *)                DIR_SUFFIX="/${ASM_MODE}_emulated" ;;
+esac
+
 mapfile -t UNITS < <(
-  find src -maxdepth 1 -type f \( -name '*.adb' -o -name '*.ads' \) \
+  find src "src/u128/${U128_MODE}" -maxdepth 1 -type f \( -name '*.adb' -o -name '*.ads' \) \
     -printf '%f\n' | sort
 )
 
@@ -20,7 +30,7 @@ alr gnatprove \
   --output-header \
   -u "${UNITS[@]}" 2>&1 | tee gnatprove-run.txt
 
-OUT="obj/gnatprove/gnatprove.out"
+OUT="obj${DIR_SUFFIX}/gnatprove/gnatprove.out"
 
 if grep -nE 'SPARKTLSCrypto\..*not proved|sparktlscrypto-.*:.*(medium|high):' \
    "$OUT" gnatprove-run.txt; then

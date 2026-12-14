@@ -11,18 +11,42 @@ project SPARKTLSCrypto is
    type Asm_Kind is ("enabled", "disabled", "assume_bmi2_adx");
    Asm_Mode : Asm_Kind := External ("SPARKTLSCRYPTO_ASM", "enabled");
 
-   for Source_Dirs use ("src", "src/tiers/" & Asm_Mode);
-   --  The tier variants share basenames (Tier_Config), so each Asm_Mode
-   --  gets its own object and library directory; the default keeps the
-   --  paths the proof and CI scripts expect.
-   Asm_Dir_Suffix := "";
+   --  128-bit unsigned arithmetic: native Interfaces.Unsigned_128 (64-bit
+   --  targets) or pure-Ada 2x64-bit emulation (32-bit targets where GNAT
+   --  defines Interfaces.Unsigned_128 as 64-bit).
+   type U128_Kind is ("native", "emulated");
+   U128_Mode : U128_Kind := External ("SPARKTLSCRYPTO_U128", "native");
+
    case Asm_Mode is
-      when "enabled" => Asm_Dir_Suffix := "";
-      when others    => Asm_Dir_Suffix := "/" & Asm_Mode;
+      when "disabled" =>
+         for Source_Dirs use
+           ("src", "src/arch/portable", "src/u128/" & U128_Mode,
+            "src/tiers/disabled");
+      when others =>
+         for Source_Dirs use
+           ("src", "src/arch/x86_64", "src/u128/" & U128_Mode,
+            "src/tiers/" & Asm_Mode);
    end case;
-   for Object_Dir use "obj" & Asm_Dir_Suffix;
+
+   --  The tier variants share basenames (Tier_Config), so each Asm_Mode /
+   --  U128_Mode gets its own object and library directory; the default keeps
+   --  the paths the proof and CI scripts expect.
+   Dir_Suffix := "";
+   case Asm_Mode is
+      when "enabled" =>
+         case U128_Mode is
+            when "native"   => Dir_Suffix := "";
+            when "emulated" => Dir_Suffix := "/emulated";
+         end case;
+      when others =>
+         case U128_Mode is
+            when "native"   => Dir_Suffix := "/" & Asm_Mode;
+            when "emulated" => Dir_Suffix := "/" & Asm_Mode & "_emulated";
+         end case;
+   end case;
+   for Object_Dir use "obj" & Dir_Suffix;
    for Create_Missing_Dirs use "True";
-   for Library_Dir use "lib" & Asm_Dir_Suffix;
+   for Library_Dir use "lib" & Dir_Suffix;
 
    type Library_Type_Type is ("relocatable", "static", "static-pic");
    Library_Type : Library_Type_Type :=
@@ -89,11 +113,19 @@ project SPARKTLSCrypto is
                        "-mvpclmulqdq");
    case Build_Mode is
       when "optimize" =>
-         Build_Switches := ("-O3",
-                            "-gnatn",
-                            "-fno-tree-vrp",
-                            "-march=x86-64-v2",
-                            "-fno-tree-vectorize");
+         case Asm_Mode is
+            when "disabled" =>
+               Build_Switches := ("-O3",
+                                  "-gnatn",
+                                  "-fno-tree-vrp",
+                                  "-fno-tree-vectorize");
+            when others =>
+               Build_Switches := ("-O3",
+                                  "-gnatn",
+                                  "-fno-tree-vrp",
+                                  "-march=x86-64-v2",
+                                  "-fno-tree-vectorize");
+         end case;
       when "native" =>
          Build_Switches := ("-O3",
                             "-gnatn",
@@ -110,11 +142,19 @@ project SPARKTLSCrypto is
          --  below so their inline asm can assemble, but ordinary
          --  scalar units must not emit EVEX/zmm instructions before
          --  runtime CPUID dispatch runs.
-         Build_Switches :=
-           ("-O2", "-g",
-            "-fno-tree-vrp",
-            "-march=x86-64-v2",
-            "-fno-tree-vectorize");
+         case Asm_Mode is
+            when "disabled" =>
+               Build_Switches :=
+                 ("-O2", "-g",
+                  "-fno-tree-vrp",
+                  "-fno-tree-vectorize");
+            when others =>
+               Build_Switches :=
+                 ("-O2", "-g",
+                  "-fno-tree-vrp",
+                  "-march=x86-64-v2",
+                  "-fno-tree-vectorize");
+         end case;
    end case;
 
    package Compiler is
@@ -128,91 +168,96 @@ project SPARKTLSCrypto is
          "-gnat2022",
          "-gnatQ");
 
-      --  Keep optimized/default builds on the portable x86-64-v2
-      --  baseline. The accelerated units still need instruction
-      --  feature switches so their inline asm assembles, but those
-      --  switches must not give GCC permission to emit AVX-512 in
-      --  ordinary scalar units before runtime CPUID dispatch runs.
-      for Switches ("sparktlscrypto-aes_ni.adb") use
-        Compile_Checks_Switches &
-        Build_Switches &
-        AES_NI_Switches &
-        Runtime_Checks_Switches &
-        Style_Checks_Switches &
-        Contracts_Switches &
-        ("-gnatw.X", "-gnat2022", "-gnatQ");
+      case Asm_Mode is
+         when "disabled" =>
+            null;
+         when others =>
+            --  Keep optimized/default builds on the portable x86-64-v2
+            --  baseline. The accelerated units still need instruction
+            --  feature switches so their inline asm assembles, but those
+            --  switches must not give GCC permission to emit AVX-512 in
+            --  ordinary scalar units before runtime CPUID dispatch runs.
+            for Switches ("sparktlscrypto-aes_ni.adb") use
+              Compile_Checks_Switches &
+              Build_Switches &
+              AES_NI_Switches &
+              Runtime_Checks_Switches &
+              Style_Checks_Switches &
+              Contracts_Switches &
+              ("-gnatw.X", "-gnat2022", "-gnatQ");
 
-      for Switches ("sparktlscrypto-bignat64_adx.adb") use
-        Compile_Checks_Switches &
-        Build_Switches &
-        ADX_Switches &
-        Runtime_Checks_Switches &
-        Style_Checks_Switches &
-        Contracts_Switches &
-        ("-gnatw.X", "-gnat2022", "-gnatQ");
+            for Switches ("sparktlscrypto-bignat64_adx.adb") use
+              Compile_Checks_Switches &
+              Build_Switches &
+              ADX_Switches &
+              Runtime_Checks_Switches &
+              Style_Checks_Switches &
+              Contracts_Switches &
+              ("-gnatw.X", "-gnat2022", "-gnatQ");
 
-      for Switches ("sparktlscrypto-p256_gather_avx2.adb") use
-        Compile_Checks_Switches &
-        Build_Switches &
-        AVX2_Switches &
-        Runtime_Checks_Switches &
-        Style_Checks_Switches &
-        Contracts_Switches &
-        ("-gnatw.X", "-gnat2022", "-gnatQ");
+            for Switches ("sparktlscrypto-p256_gather_avx2.adb") use
+              Compile_Checks_Switches &
+              Build_Switches &
+              AVX2_Switches &
+              Runtime_Checks_Switches &
+              Style_Checks_Switches &
+              Contracts_Switches &
+              ("-gnatw.X", "-gnat2022", "-gnatQ");
 
-      for Switches ("sparktlscrypto-ghash_ni.adb") use
-        Compile_Checks_Switches &
-        Build_Switches &
-        AES_NI_Switches &
-        Runtime_Checks_Switches &
-        Style_Checks_Switches &
-        Contracts_Switches &
-        ("-gnatw.X", "-gnat2022", "-gnatQ");
+            for Switches ("sparktlscrypto-ghash_ni.adb") use
+              Compile_Checks_Switches &
+              Build_Switches &
+              AES_NI_Switches &
+              Runtime_Checks_Switches &
+              Style_Checks_Switches &
+              Contracts_Switches &
+              ("-gnatw.X", "-gnat2022", "-gnatQ");
 
-      for Switches ("sparktlscrypto-aes_gcm_avx2.adb") use
-        Compile_Checks_Switches &
-        Build_Switches &
-        VAES_AVX2_Switches &
-        Runtime_Checks_Switches &
-        Style_Checks_Switches &
-        Contracts_Switches &
-        ("-gnatw.X", "-gnat2022", "-gnatQ");
+            for Switches ("sparktlscrypto-aes_gcm_avx2.adb") use
+              Compile_Checks_Switches &
+              Build_Switches &
+              VAES_AVX2_Switches &
+              Runtime_Checks_Switches &
+              Style_Checks_Switches &
+              Contracts_Switches &
+              ("-gnatw.X", "-gnat2022", "-gnatQ");
 
-      for Switches ("sparktlscrypto-aes_gcm_avx512.adb") use
-        Compile_Checks_Switches &
-        Build_Switches &
-        AVX512_Switches &
-        Runtime_Checks_Switches &
-        Style_Checks_Switches &
-        Contracts_Switches &
-        ("-gnatw.X", "-gnat2022", "-gnatQ");
+            for Switches ("sparktlscrypto-aes_gcm_avx512.adb") use
+              Compile_Checks_Switches &
+              Build_Switches &
+              AVX512_Switches &
+              Runtime_Checks_Switches &
+              Style_Checks_Switches &
+              Contracts_Switches &
+              ("-gnatw.X", "-gnat2022", "-gnatQ");
 
-      for Switches ("sparktlscrypto-chacha20_avx512.adb") use
-        Compile_Checks_Switches &
-        Build_Switches &
-        AVX512_Switches &
-        Runtime_Checks_Switches &
-        Style_Checks_Switches &
-        Contracts_Switches &
-        ("-gnatw.X", "-gnat2022", "-gnatQ");
+            for Switches ("sparktlscrypto-chacha20_avx512.adb") use
+              Compile_Checks_Switches &
+              Build_Switches &
+              AVX512_Switches &
+              Runtime_Checks_Switches &
+              Style_Checks_Switches &
+              Contracts_Switches &
+              ("-gnatw.X", "-gnat2022", "-gnatQ");
 
-      for Switches ("sparktlscrypto-poly1305_avx512.adb") use
-        Compile_Checks_Switches &
-        Build_Switches &
-        AVX512_Switches &
-        Runtime_Checks_Switches &
-        Style_Checks_Switches &
-        Contracts_Switches &
-        ("-gnatw.X", "-gnat2022", "-gnatQ");
+            for Switches ("sparktlscrypto-poly1305_avx512.adb") use
+              Compile_Checks_Switches &
+              Build_Switches &
+              AVX512_Switches &
+              Runtime_Checks_Switches &
+              Style_Checks_Switches &
+              Contracts_Switches &
+              ("-gnatw.X", "-gnat2022", "-gnatQ");
 
-      for Switches ("sparktlscrypto-poly1305_avx512_ifma.adb") use
-        Compile_Checks_Switches &
-        Build_Switches &
-        AVX512_Switches &
-        Runtime_Checks_Switches &
-        Style_Checks_Switches &
-        Contracts_Switches &
-        ("-gnatw.X", "-gnat2022", "-gnatQ");
+            for Switches ("sparktlscrypto-poly1305_avx512_ifma.adb") use
+              Compile_Checks_Switches &
+              Build_Switches &
+              AVX512_Switches &
+              Runtime_Checks_Switches &
+              Style_Checks_Switches &
+              Contracts_Switches &
+              ("-gnatw.X", "-gnat2022", "-gnatQ");
+      end case;
    end Compiler;
 
    package Binder is

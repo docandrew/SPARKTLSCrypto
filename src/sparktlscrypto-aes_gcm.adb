@@ -1117,7 +1117,7 @@ is
 
    procedure Prepared_Cipher
      (Block : out Bytes_16; Input : Bytes_16; Context : Prepared_Key)
-   with Pre => Context.Ready and Context.Hardware
+   with Pre => Is_Prepared (Context) and Context.Hardware
    is
    begin
       if Context.Is_256 then
@@ -1129,7 +1129,7 @@ is
 
    procedure Prepared_GHASH
      (S : in out Bytes_16; Context : Prepared_Key; Buf : Byte_Seq)
-   with Pre => Context.Ready and Context.Hardware and Buf'Last < N32'Last
+   with Pre => Is_Prepared (Context) and Context.Hardware and Buf'Last < N32'Last
    is
       Pos : N32 := 0;
       Block : Bytes_16;
@@ -1457,7 +1457,7 @@ is
       N        : in     Bytes_12;
       Context  : in     Prepared_Key;
       AAD      : in     Byte_Seq)
-   with Pre => Context.Ready and Context.Hardware
+   with Pre => Is_Prepared (Context) and Context.Hardware
                and AAD'First = 0 and Buf'Last < N32'Last
                and AAD'Last < N32'Last
    is
