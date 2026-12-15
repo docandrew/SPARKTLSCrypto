@@ -1,6 +1,7 @@
 --  Project file for the SPARKTLSCrypto constant-time test harnesses.
 --  Builds C + Ada; the C side wraps Valgrind client requests.
 
+with "config/sparktlscrypto_timing_config.gpr";
 with "../../sparktlscrypto.gpr";
 
 project Timing is
@@ -9,43 +10,55 @@ project Timing is
    for Exec_Dir use "bin";
    for Languages use ("Ada", "C");
    for Source_Dirs use (".");
-   for Main use ("ct_prepared.adb", "ct_chacha20_poly1305.adb",
-                 "ct_negative_control.adb",
-                 "ct_x25519.adb",
-                 "ct_ed25519.adb",
-                 "ct_poly1305_scalar.adb",
-                 "ct_p256_ecdsa.adb",
-                 "ct_p384_ecdsa.adb",
-                 "ct_p384_ecdsa_verify.adb",
-                 "ct_p256_ecdsa_verify.adb",
-                 "ct_rsa_verify.adb",
-                 "ct_hkdf.adb",
-                 "ct_aes_gcm.adb",
-                 "ct_aead_decrypt.adb",
-                 "ct_decrypt_prepared.adb",
-                 "ct_decrypt_status_leak.adb",
-                 "ct_mask_bytes.adb",
-                 "ct_rfc6979.adb",
-                 "ct_hmac.adb",
-                 "ct_rsa_sign_plain.adb",
-                 "ct_rsa_sign_crt.adb",
-                 "dudect_x25519.adb",
-                 "dudect_p256_ecdsa.adb",
-                 "dudect_p384_ecdsa.adb",
-                 "dudect_aead.adb",
-                 "dudect_aes_gcm_decrypt.adb",
-                 "dudect_rsa_sign.adb");
+
+   Ct_Mains := ("ct_prepared.adb", "ct_chacha20_poly1305.adb",
+                "ct_negative_control.adb",
+                "ct_x25519.adb",
+                "ct_ed25519.adb",
+                "ct_poly1305_scalar.adb",
+                "ct_p256_ecdsa.adb",
+                "ct_p384_ecdsa.adb",
+                "ct_p384_ecdsa_verify.adb",
+                "ct_p256_ecdsa_verify.adb",
+                "ct_rsa_verify.adb",
+                "ct_hkdf.adb",
+                "ct_aes_gcm.adb",
+                "ct_aead_decrypt.adb",
+                "ct_decrypt_prepared.adb",
+                "ct_decrypt_status_leak.adb",
+                "ct_mask_bytes.adb",
+                "ct_rfc6979.adb",
+                "ct_hmac.adb",
+                "ct_rsa_sign_plain.adb",
+                "ct_rsa_sign_crt.adb");
+
+   Dudect_Mains := ("dudect_x25519.adb",
+                    "dudect_p256_ecdsa.adb",
+                    "dudect_p384_ecdsa.adb",
+                    "dudect_aead.adb",
+                    "dudect_aes_gcm_decrypt.adb",
+                    "dudect_rsa_sign.adb");
+
+   Arch_Switches := ();
+   case Sparktlscrypto_Timing_Config.Alire_Host_Arch is
+      when "x86_64" =>
+         for Main use Ct_Mains & Dudect_Mains;
+         Arch_Switches := ("-march=x86-64-v2");
+      when others =>
+         for Main use Ct_Mains;
+         Arch_Switches := ();
+   end case;
 
    package Compiler is
       --  Keep auto-vectorization away from Valgrind-hostile AVX-512
-      --  codegen. The crypto library's ctgrind mode still enables the
-      --  explicit assembler features needed to compile the accelerated
-      --  units, while runtime CPUID dispatch under Valgrind selects the
-      --  scalar paths we want to inspect.
+      --  codegen on x86_64. The crypto library's ctgrind mode still
+      --  enables the explicit assembler features needed to compile the
+      --  accelerated units, while runtime CPUID dispatch under Valgrind
+      --  selects the scalar paths we want to inspect.
       for Default_Switches ("Ada") use
-        ("-O2", "-g", "-gnatp", "-march=x86-64-v2");
+        ("-O2", "-g", "-gnatp") & Arch_Switches;
       for Default_Switches ("C") use
-        ("-O2", "-g", "-march=x86-64-v2");
+        ("-O2", "-g") & Arch_Switches;
    end Compiler;
 end Timing;
 

@@ -9,7 +9,12 @@ project SPARKTLSCrypto is
    --  present without CPUID (assume_bmi2_adx: constant-time test lanes
    --  under Valgrind only). Compiled in via SPARKTLSCrypto.Tier_Config.
    type Asm_Kind is ("enabled", "disabled", "assume_bmi2_adx");
-   Asm_Mode : Asm_Kind := External ("SPARKTLSCRYPTO_ASM", "enabled");
+   Default_Asm := "disabled";
+   case SPARKTLSCrypto_Config.Alire_Host_Arch is
+      when "x86_64" => Default_Asm := "enabled";
+      when others   => Default_Asm := "disabled";
+   end case;
+   Asm_Mode : Asm_Kind := External ("SPARKTLSCRYPTO_ASM", Default_Asm);
 
    --  128-bit unsigned arithmetic: native Interfaces.Unsigned_128 (64-bit
    --  targets) or pure-Ada 2x64-bit emulation (32-bit targets where GNAT
