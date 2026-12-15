@@ -19,5 +19,8 @@ is
                   (if K'Length > 0 then K'First = 0) and
                   K'Last < N32'Last - 256,
         Post   => Output'Initialized;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (HMAC_SHA_256, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
 end SPARKTLSCrypto.MAC;

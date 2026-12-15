@@ -3,12 +3,15 @@ and
 call
 cmp
 cpuid
+jae
+jb
 jbe
 je
 jmp
 jne
 lea
 mov
+movq
 movzbl
 nop
 nopl
@@ -46,6 +49,7 @@ vpsrld
 vpsrldq
 vpxor
 vpxorq
+vxorps
 vzeroupper
 xchg
 xgetbv

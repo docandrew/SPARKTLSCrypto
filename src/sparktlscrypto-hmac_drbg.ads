@@ -79,11 +79,18 @@ is
      Post => Instantiated (S)
              and then OK = (not Reseed_Required (S'Old))
              and then (if OK then Reseed_Counter (S) = Reseed_Counter (S'Old) + 1
-                       else Reseed_Counter (S) = Reseed_Counter (S'Old));
+                       else Reseed_Counter (S) = Reseed_Counter (S'Old)
+                            and then (for all I in Output'Range => Output (I) = 0));
 
    --  Zero the working state and mark it uninstantiated.
    procedure Sanitize (S : out State)
    with Post => not Instantiated (S);
+
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Instantiate, "strub", "internal");
+   pragma Machine_Attribute (Reseed, "strub", "internal");
+   pragma Machine_Attribute (Generate, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  SP 800-90A 11.3 known-answer self-test on a CAVP vector covering
    --  every implemented function: instantiate, reseed, generate twice,

@@ -28,10 +28,16 @@ is
    procedure Prepare_128
      (Context : out Prepared_Key; K : in AES.AES128_Key)
    with Post => Is_Prepared (Context);
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Prepare_128, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    procedure Prepare_256
      (Context : out Prepared_Key; K : in AES.AES256_Key)
    with Post => Is_Prepared (Context);
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Prepare_256, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    procedure Clear (Context : out Prepared_Key)
    with Post => not Is_Prepared (Context);
@@ -47,6 +53,9 @@ is
                and Buf'Length > 0
                and Buf'Last < N32'Last
                and AAD'Last < N32'Last;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Encrypt_Prepared, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  In-place authenticated decryption with a prepared key. Buf holds
    --  the ciphertext on entry. If Tag authenticates (N, AAD, Buf), Status
@@ -70,6 +79,9 @@ is
                 and Buf'Last < N32'Last
                 and AAD'Last < N32'Last,
         Post => (if not Status then (for all I in Buf'Range => Buf (I) = 0));
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Decrypt_Prepared, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    ----------------------------------------------------------------------------
    --  AES-128-GCM
@@ -89,6 +101,9 @@ is
                C'Length  = M'Length and then
                M'Last   < N32'Last and then
                AAD'Last < N32'Last;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Encrypt, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  In-place AEAD: Buf holds the plaintext on entry and the
    --  ciphertext on exit (XOR-with-keystream is in-place safe for
@@ -106,6 +121,9 @@ is
                and Buf'Length > 0
                and Buf'Last < N32'Last
                and AAD'Last < N32'Last;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Encrypt_InPlace, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    procedure Decrypt
      (M       :    out Byte_Seq;
@@ -115,13 +133,17 @@ is
       N       : in     Bytes_12;
       K       : in     AES.AES128_Key;
       AAD     : in     Byte_Seq)
-   with Pre => M'First  = 0 and then
-               C'First  = 0 and then
-               AAD'First = 0 and then
-               M'Last   = C'Last and then
-               M'Length  = C'Length and then
-               C'Last   < N32'Last and then
-               AAD'Last < N32'Last;
+   with Pre  => M'First  = 0 and then
+                C'First  = 0 and then
+                AAD'First = 0 and then
+                M'Last   = C'Last and then
+                M'Length  = C'Length and then
+                C'Last   < N32'Last and then
+                AAD'Last < N32'Last,
+        Post => (if not Status then (for all I in M'Range => M (I) = 0));
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Decrypt, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  One-shot in-place decryption: Decrypt_Prepared with a context
    --  prepared for K and cleared before returning. Same contract.
@@ -136,6 +158,9 @@ is
                 and Buf'Last < N32'Last
                 and AAD'Last < N32'Last,
         Post => (if not Status then (for all I in Buf'Range => Buf (I) = 0));
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Decrypt_InPlace, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    procedure Verify_Empty_Ciphertext
      (Status  :    out Boolean;
@@ -146,6 +171,9 @@ is
    with Pre => AAD'First = 0 and then
                AAD'Length > 0 and then
                AAD'Last < N32'Last;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Verify_Empty_Ciphertext, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    ----------------------------------------------------------------------------
    --  AES-256-GCM
@@ -165,6 +193,9 @@ is
                C'Length  = M'Length and then
                M'Last   < N32'Last and then
                AAD'Last < N32'Last;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Encrypt_256, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  In-place AES-256-GCM AEAD; see Encrypt_InPlace above.
    procedure Encrypt_InPlace_256
@@ -177,6 +208,9 @@ is
                and Buf'Length > 0
                and Buf'Last < N32'Last
                and AAD'Last < N32'Last;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Encrypt_InPlace_256, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    procedure Decrypt_256
      (M       :    out Byte_Seq;
@@ -186,13 +220,17 @@ is
       N       : in     Bytes_12;
       K       : in     AES.AES256_Key;
       AAD     : in     Byte_Seq)
-   with Pre => M'First  = 0 and then
-               C'First  = 0 and then
-               AAD'First = 0 and then
-               M'Last   = C'Last and then
-               M'Length  = C'Length and then
-               C'Last   < N32'Last and then
-               AAD'Last < N32'Last;
+   with Pre  => M'First  = 0 and then
+                C'First  = 0 and then
+                AAD'First = 0 and then
+                M'Last   = C'Last and then
+                M'Length  = C'Length and then
+                C'Last   < N32'Last and then
+                AAD'Last < N32'Last,
+        Post => (if not Status then (for all I in M'Range => M (I) = 0));
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Decrypt_256, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  One-shot in-place AES-256-GCM decryption; see Decrypt_InPlace.
    procedure Decrypt_InPlace_256
@@ -206,6 +244,9 @@ is
                 and Buf'Last < N32'Last
                 and AAD'Last < N32'Last,
         Post => (if not Status then (for all I in Buf'Range => Buf (I) = 0));
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Decrypt_InPlace_256, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    procedure Verify_Empty_Ciphertext_256
      (Status  :    out Boolean;
@@ -216,6 +257,9 @@ is
    with Pre => AAD'First = 0 and then
                AAD'Length > 0 and then
                AAD'Last < N32'Last;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Verify_Empty_Ciphertext_256, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    ----------------------------------------------------------------------------
    --  Cryptographic algorithm self-test (FIPS 140-3 IG 10.3.A)

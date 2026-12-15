@@ -30,7 +30,13 @@ is
       R_Out :    out ECDSA_Sig_Half;
       S_Out :    out ECDSA_Sig_Half;
       OK    :    out Boolean)
-   with Pre => Blind'First = 0 and then Blind'Length = 40;
+   with Pre  => Blind'First = 0 and then Blind'Length = 40,
+        Post => (if not OK then
+                   (for all I in R_Out'Range => R_Out (I) = 0)
+                   and then (for all I in S_Out'Range => S_Out (I) = 0));
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Sign, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Test helpers (byte-level interface for unit testing).
    --  R_Bytes is filled element-by-element via Scalar_To_Bytes; flow

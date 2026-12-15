@@ -813,7 +813,19 @@ is
                and Exp_Len <= Max_RSA_Bytes
                and (Mod_Len = 0 or else N32 (Mod_Len) - 1 <= Modulus'Last)
                and (X_Len = 0 or else N32 (X_Len) - 1 <= X'Last)
-               and (Exp_Len = 0 or else N32 (Exp_Len) - 1 <= Exp'Last)
+               and (Exp_Len = 0 or else N32 (Exp_Len) - 1 <= Exp'Last);
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (RSA_Private, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+
+   procedure RSA_Private
+     (X       : in out Byte_Seq;
+      X_Len   : in     Natural;
+      Modulus : in     Byte_Seq;
+      Mod_Len : in     Natural;
+      Exp     : in     Byte_Seq;
+      Exp_Len : in     Natural;
+      OK      :    out Boolean)
    is
       use BigNat64;
       M     : Big_Nat;
@@ -836,7 +848,6 @@ is
       begin
          Mod_Buf := Modulus (0 .. N32 (Mod_Len) - 1);
          X_Buf   := X (0 .. N32 (X_Len) - 1);
-         E_Buf   := Exp (0 .. N32 (Exp_Len) - 1);
 
          Decode (M, Mod_Buf);
 
@@ -854,6 +865,9 @@ is
             return;
          end if;
 
+         --  Copy private exponent only after all early-return shape checks pass.
+         E_Buf := Exp (0 .. N32 (Exp_Len) - 1);
+
          declare
             Result : Big_Nat;
          begin
@@ -861,11 +875,6 @@ is
             Encode (X_Buf, Result);
          end;
          --  E_Buf is a copy of the private exponent
-         pragma Warnings (GNATprove, Off, "statement has no effect");
-         pragma Warnings (GNATprove, Off, "*is set by*");
-         SPARKNaCl.Sanitize (E_Buf);
-         pragma Warnings (GNATprove, On, "*is set by*");
-         pragma Warnings (GNATprove, On, "statement has no effect");
 
          X (0 .. N32 (X_Len) - 1) := X_Buf;
       end;
@@ -1105,35 +1114,6 @@ is
       --  both forms, the Montgomery constants, the half-results and the
       --  recombination terms. n, x, the constant one and the signature
       --  are public.
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize (P);
-      Sanitize (Q);
-      Sanitize (QI);
-      Sanitize (XP);
-      Sanitize (XQ);
-      Sanitize (MP);
-      Sanitize (MQ);
-      Sanitize (MQP);
-      Sanitize (T);
-      Sanitize (QIM);
-      Sanitize (H);
-      Sanitize (R2P);
-      Sanitize (R2Q);
-      Sanitize (PM1);
-      Sanitize (QM1);
-      Sanitize (K1);
-      Sanitize (K2);
-      Sanitize (DPB);
-      Sanitize (DQB);
-      Sanitize (DPX);
-      Sanitize (DQX);
-      Sanitize_Word (P0I);
-      Sanitize_Word (Q0I);
-      SPARKNaCl.Sanitize (EP);
-      SPARKNaCl.Sanitize (EQ);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end RSA_Private_CRT;
 
    --  X := X^d mod n. Uses the CRT path when Pub_Exp and CRT allow it

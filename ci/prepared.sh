@@ -9,7 +9,12 @@ export NO_COLOR=1
 . "$ROOT/ci/flake-loader.sh"
 
 # OpenSSL EVP is an independent oracle, linked only into this test.
-for tier in enabled disabled; do
+if [ "$(uname -m)" = "x86_64" ]; then
+    TIERS="enabled disabled"
+else
+    TIERS="disabled"
+fi
+for tier in $TIERS; do
     echo "== prepared AES-GCM differential tests: $tier =="
     SPARKTLSCRYPTO_ASM="$tier" \
     SPARKTLSCRYPTO_RUNTIME_CHECKS=enabled \

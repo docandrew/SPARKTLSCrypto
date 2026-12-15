@@ -39,4 +39,9 @@ is
                   Info'Last < N32'Last - 512,
         Post   => OKM'Initialized;
 
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Extract, "strub", "internal");
+   pragma Machine_Attribute (Expand, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+
 end SPARKTLSCrypto.HKDF;

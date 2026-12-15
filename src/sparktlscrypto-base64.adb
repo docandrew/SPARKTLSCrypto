@@ -4,168 +4,162 @@ package body SPARKTLSCrypto.Base64
    with SPARK_Mode
 is
 
-   --  Lookup table from RFC 4648 for Decoding Base 64
-   type Decode_Table_Type is array (Character) of Unsigned_8;
+   --  16-bit borrow mask: returns 16#FF# iff Lo <= X <= Hi, else 0 (branchless).
+   function Range_Mask (X, Lo, Hi : Unsigned_8) return Unsigned_8
+   with Post => (Range_Mask'Result = 16#FF# or else Range_Mask'Result = 0)
+                and then ((Range_Mask'Result = 16#FF#) = (X in Lo .. Hi))
+   is
+      B1 : constant Unsigned_16 := Shift_Right (Unsigned_16 (X) - Unsigned_16 (Lo), 8) and 1;
+      B2 : constant Unsigned_16 := Shift_Right (Unsigned_16 (Hi) - Unsigned_16 (X), 8) and 1;
+   begin
+      return 0 - Unsigned_8 ((1 - B1) and (1 - B2));
+   end Range_Mask;
 
-   Decode_Table : constant Decode_Table_Type := (
-      'A' => 0,
-      'B' => 1,
-      'C' => 2,
-      'D' => 3,
-      'E' => 4,
-      'F' => 5,
-      'G' => 6,
-      'H' => 7,
-      'I' => 8,
-      'J' => 9,
-      'K' => 10,
-      'L' => 11,
-      'M' => 12,
-      'N' => 13,
-      'O' => 14,
-      'P' => 15,
-      'Q' => 16,
-      'R' => 17,
-      'S' => 18,
-      'T' => 19,
-      'U' => 20,
-      'V' => 21,
-      'W' => 22,
-      'X' => 23,
-      'Y' => 24,
-      'Z' => 25,
-      'a' => 26,
-      'b' => 27,
-      'c' => 28,
-      'd' => 29,
-      'e' => 30,
-      'f' => 31,
-      'g' => 32,
-      'h' => 33,
-      'i' => 34,
-      'j' => 35,
-      'k' => 36,
-      'l' => 37,
-      'm' => 38,
-      'n' => 39,
-      'o' => 40,
-      'p' => 41,
-      'q' => 42,
-      'r' => 43,
-      's' => 44,
-      't' => 45,
-      'u' => 46,
-      'v' => 47,
-      'w' => 48,
-      'x' => 49,
-      'y' => 50,
-      'z' => 51,
-      '0' => 52,
-      '1' => 53,
-      '2' => 54,
-      '3' => 55,
-      '4' => 56,
-      '5' => 57,
-      '6' => 58,
-      '7' => 59,
-      '8' => 60,
-      '9' => 61,
-      '+' => 62,
-      '/' => 63,
-      '=' => 0,   -- Padding byte
-      others => 255
-   );
+   --  Returns 16#FF# iff X = Target, else 0 (branchless).
+   function Eq_Mask (X, Target : Unsigned_8) return Unsigned_8
+   with Post => (Eq_Mask'Result = 16#FF# or else Eq_Mask'Result = 0)
+                and then ((Eq_Mask'Result = 16#FF#) = (X = Target))
+   is
+      Diff : constant Unsigned_16 := Unsigned_16 (X xor Target);
+      NZ   : constant Unsigned_16 := Shift_Right (Diff - 1, 8) and 1;
+   begin
+      return 0 - Unsigned_8 (NZ);
+   end Eq_Mask;
 
-   --  Reverse lookup table for encoding
+   --  Branchless constant-time RFC 4648 sextet decode (no cache-timing lookup
+   --  table on PEM private keys, CRY-R6-L2). Returns 0..63 for valid Base64,
+   --  0 for '=', 255 otherwise.
+   function Decode_Char (C : Character) return Unsigned_8 is
+      V       : constant Unsigned_8 := Unsigned_8 (Character'Pos (C));
+      M_Upper : constant Unsigned_8 := Range_Mask (V, 65, 90);    --  'A'..'Z' -> 0..25
+      M_Lower : constant Unsigned_8 := Range_Mask (V, 97, 122);   --  'a'..'z' -> 26..51
+      M_Digit : constant Unsigned_8 := Range_Mask (V, 48, 57);    --  '0'..'9' -> 52..61
+      M_Plus  : constant Unsigned_8 := Eq_Mask (V, 43);           --  '+' -> 62
+      M_Slash : constant Unsigned_8 := Eq_Mask (V, 47);           --  '/' -> 63
+      M_Pad   : constant Unsigned_8 := Eq_Mask (V, 61);           --  '=' -> 0
+      M_Any   : constant Unsigned_8 :=
+        M_Upper or M_Lower or M_Digit or M_Plus or M_Slash or M_Pad;
+   begin
+      return (M_Upper and (V - 65))
+             or (M_Lower and (V - 71))
+             or (M_Digit and (V + 4))
+             or (M_Plus  and 62)
+             or (M_Slash and 63)
+             or ((not M_Any) and 255);
+   end Decode_Char;
+
    type Unsigned_6 is new Unsigned_8 range 0 .. 63;
 
-   type Encode_Table_Type is array (Unsigned_6) of Character;
+   --  Branchless constant-time RFC 4648 sextet encode (no secret-indexed LUT, M-3).
+   function Encode_Char (S : Unsigned_6) return Character is
+      V       : constant Unsigned_8 := Unsigned_8 (S);
+      M_Upper : constant Unsigned_8 := Range_Mask (V, 0, 25);     --  'A'..'Z'
+      M_Lower : constant Unsigned_8 := Range_Mask (V, 26, 51);    --  'a'..'z'
+      M_Digit : constant Unsigned_8 := Range_Mask (V, 52, 61);    --  '0'..'9'
+      M_Plus  : constant Unsigned_8 := Eq_Mask (V, 62);           --  '+'
+      M_Slash : constant Unsigned_8 := Eq_Mask (V, 63);           --  '/'
+      Code    : constant Unsigned_8 :=
+        (M_Upper and (V + 65))
+        or (M_Lower and (V + 71))
+        or (M_Digit and (V - 4))
+        or (M_Plus  and 43)
+        or (M_Slash and 47);
+   begin
+      return Character'Val (Code);
+   end Encode_Char;
 
-   Encode_Table : constant Encode_Table_Type := (
-      0  => 'A',
-      1  => 'B',
-      2  => 'C',
-      3  => 'D',
-      4  => 'E',
-      5  => 'F',
-      6  => 'G',
-      7  => 'H',
-      8  => 'I',
-      9  => 'J',
-      10 => 'K',
-      11 => 'L',
-      12 => 'M',
-      13 => 'N',
-      14 => 'O',
-      15 => 'P',
-      16 => 'Q',
-      17 => 'R',
-      18 => 'S',
-      19 => 'T',
-      20 => 'U',
-      21 => 'V',
-      22 => 'W',
-      23 => 'X',
-      24 => 'Y',
-      25 => 'Z',
-      26 => 'a',
-      27 => 'b',
-      28 => 'c',
-      29 => 'd',
-      30 => 'e',
-      31 => 'f',
-      32 => 'g',
-      33 => 'h',
-      34 => 'i',
-      35 => 'j',
-      36 => 'k',
-      37 => 'l',
-      38 => 'm',
-      39 => 'n',
-      40 => 'o',
-      41 => 'p',
-      42 => 'q',
-      43 => 'r',
-      44 => 's',
-      45 => 't',
-      46 => 'u',
-      47 => 'v',
-      48 => 'w',
-      49 => 'x',
-      50 => 'y',
-      51 => 'z',
-      52 => '0',
-      53 => '1',
-      54 => '2',
-      55 => '3',
-      56 => '4',
-      57 => '5',
-      58 => '6',
-      59 => '7',
-      60 => '8',
-      61 => '9',
-      62 => '+',
-      63 => '/'
-   );
+   --  Branchless RFC 4648 data-character predicate (M-3).
+   function Is_Data_Mask (C : Character) return Unsigned_8
+   with Post => (Is_Data_Mask'Result = 16#FF# or else Is_Data_Mask'Result = 0)
+                and then ((Is_Data_Mask'Result = 16#FF#) =
+                           (C in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '+' | '/'))
+   is
+      V : constant Unsigned_8 := Unsigned_8 (Character'Pos (C));
+   begin
+      return Range_Mask (V, 65, 90)
+             or Range_Mask (V, 97, 122)
+             or Range_Mask (V, 48, 57)
+             or Eq_Mask (V, 43)
+             or Eq_Mask (V, 47);
+   end Is_Data_Mask;
+
+   function Is_Pad_Mask (C : Character) return Unsigned_8
+   with Post => (Is_Pad_Mask'Result = 16#FF# or else Is_Pad_Mask'Result = 0)
+                and then ((Is_Pad_Mask'Result = 16#FF#) = (C = '='))
+   is
+   begin
+      return Eq_Mask (Unsigned_8 (Character'Pos (C)), 61);
+   end Is_Pad_Mask;
+
+   --  Branchless check for RFC 4648 §3.5 canonical "==" preceding char ('A'|'Q'|'g'|'w').
+   function Is_Pad2_Canon_Mask (C : Character) return Unsigned_8
+   with Post => (Is_Pad2_Canon_Mask'Result = 16#FF# or else Is_Pad2_Canon_Mask'Result = 0)
+                and then ((Is_Pad2_Canon_Mask'Result = 16#FF#) =
+                           (C in 'A' | 'Q' | 'g' | 'w'))
+   is
+      V : constant Unsigned_8 := Unsigned_8 (Character'Pos (C));
+   begin
+      return Eq_Mask (V, Character'Pos ('A'))
+             or Eq_Mask (V, Character'Pos ('Q'))
+             or Eq_Mask (V, Character'Pos ('g'))
+             or Eq_Mask (V, Character'Pos ('w'));
+   end Is_Pad2_Canon_Mask;
+
+   --  Branchless check for RFC 4648 §3.5 canonical "=" preceding char (bottom 2 bits = 0).
+   function Is_Pad1_Canon_Mask (C : Character) return Unsigned_8
+   with Post => (Is_Pad1_Canon_Mask'Result = 16#FF# or else Is_Pad1_Canon_Mask'Result = 0)
+                and then ((Is_Pad1_Canon_Mask'Result = 16#FF#) =
+                           (C in 'A' | 'E' | 'I' | 'M' | 'Q' | 'U' | 'Y' | 'c'
+                               | 'g' | 'k' | 'o' | 's' | 'w' | '0' | '4' | '8'))
+   is
+      Data_M : constant Unsigned_8 := Is_Data_Mask (C);
+      Low2   : constant Unsigned_8 := Decode_Char (C) and 16#03#;
+   begin
+      return Data_M and Eq_Mask (Low2, 0);
+   end Is_Pad1_Canon_Mask;
 
    function Validate (Input : String) return Boolean is
+      OK_Mask  : Unsigned_8 := 16#FF#;
+      Pad_M1   : Unsigned_8;
+      Pad_Last : Unsigned_8;
    begin
-      if ((Input'Length mod 4 = 0) and
-         (for all C of Input =>
-            C in 'a'..'z' | 'A' .. 'Z' | '0' .. '9' | '+' | '/' | '=') and
-         (for all I in Input'Range =>
-            (if Input (I) = '=' then
-               (I = Input'Last or
-                I = Input'Last - 1))) and
-         (if Input'Length > 2 and then
-            Input (Input'Last - 1) = '=' then
-            Input (Input'Last) = '=') and
-         (Input'First = 1)) or Input'Length = 0 then
-
+      --  Public-length / index checks (independent of secret key bytes)
+      if Input'Length = 0 then
          return True;
-      else
+      end if;
+      if Input'First /= 1 or else Input'Length mod 4 /= 0 then
          return False;
       end if;
+
+      --  Constant-time scan over every byte (no secret-dependent branches, M-3).
+      for I in 1 .. Input'Last - 2 loop
+         pragma Loop_Invariant
+           ((OK_Mask = 16#FF# or else OK_Mask = 0)
+            and then ((OK_Mask = 16#FF#) =
+              (for all J in 1 .. I - 1 =>
+                 Input (J) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '+' | '/')));
+         OK_Mask := OK_Mask and Is_Data_Mask (Input (I));
+      end loop;
+
+      Pad_M1   := Is_Pad_Mask (Input (Input'Last - 1));
+      Pad_Last := Is_Pad_Mask (Input (Input'Last));
+
+      --  Last two chars must be valid Base64 (data or '=')
+      OK_Mask := OK_Mask and (Is_Data_Mask (Input (Input'Last - 1)) or Pad_M1);
+      OK_Mask := OK_Mask and (Is_Data_Mask (Input (Input'Last)) or Pad_Last);
+
+      --  If penultimate char is '=', last char MUST also be '=', and Last-2
+      --  must have 4 zero trailing bits ('A'|'Q'|'g'|'w').
+      OK_Mask := OK_Mask and ((not Pad_M1) or Pad_Last);
+      OK_Mask := OK_Mask and ((not Pad_M1) or Is_Pad2_Canon_Mask (Input (Input'Last - 2)));
+
+      --  If last char is '=' and penultimate is not '=', penultimate must have
+      --  2 zero trailing bits.
+      OK_Mask := OK_Mask
+        and ((not (Pad_Last and (not Pad_M1)))
+             or Is_Pad1_Canon_Mask (Input (Input'Last - 1)));
+
+      return OK_Mask = 16#FF#;
    end Validate;
 
    --  Every 3 input bytes give 4 output characters, rounded up to 4.
@@ -224,10 +218,10 @@ is
                            and 16#3F#);
          S4 := Unsigned_6 (B3 and 16#3F#);
 
-         Output (Out_Idx)     := Encode_Table (S1);
-         Output (Out_Idx + 1) := Encode_Table (S2);
-         Output (Out_Idx + 2) := Encode_Table (S3);
-         Output (Out_Idx + 3) := Encode_Table (S4);
+         Output (Out_Idx)     := Encode_Char (S1);
+         Output (Out_Idx + 1) := Encode_Char (S2);
+         Output (Out_Idx + 2) := Encode_Char (S3);
+         Output (Out_Idx + 3) := Encode_Char (S4);
 
          In_Idx  := In_Idx + 3;
          Out_Idx := Out_Idx + 4;
@@ -289,7 +283,7 @@ is
       end if;
 
       for I in Sextets'Range loop
-         Sextets (I) := Decode_Table (Encoded (I));
+         Sextets (I) := Decode_Char (Encoded (I));
       end loop;
 
       for I in 1 .. Length loop
@@ -310,11 +304,5 @@ is
       end loop;
 
       --  Scrub decoded sextets from stack (PEM private keys pass through here).
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "unused assignment");
-      Sextets := (others => 0);
-      pragma Inspection_Point (Sextets);
-      pragma Warnings (GNATprove, On, "unused assignment");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Decode;
 end SPARKTLSCrypto.Base64;

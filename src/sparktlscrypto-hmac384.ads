@@ -18,5 +18,8 @@ is
    with Pre => M'First = 0 and
                M'Last <= N32'Last - 128 and
                (if K'Length > 0 then K'First = 0);
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (HMAC_SHA_384, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
 end SPARKTLSCrypto.HMAC384;

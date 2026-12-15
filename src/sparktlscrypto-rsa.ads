@@ -27,6 +27,12 @@ is
    --  Hash algorithm selector for RSA-PSS
    type PSS_Hash is (PSS_SHA256, PSS_SHA384, PSS_SHA512);
 
+   function PSS_Hash_Length (Alg : PSS_Hash) return N32 is
+     (case Alg is
+         when PSS_SHA256 => 32,
+         when PSS_SHA384 => 48,
+         when PSS_SHA512 => 64);
+
    --  Verify an RSA-PSS-RSAE signature.
    --
    --  M_Hash     : the hash of the signed message (up to 64 bytes)
@@ -50,7 +56,7 @@ is
       Sig_Len   : in N32) return Boolean
    with Pre => Mod_Len >= 64 and then Mod_Len <= Max_RSA_Bytes
                and then Sig_Len = Mod_Len
-               and then Hash_Len in 32 | 48 | 64
+               and then Hash_Len = PSS_Hash_Length (Hash_Alg)
                and then M_Hash'First = 0
                and then M_Hash'Last >= N32 (Hash_Len) - 1
                and then Modulus'First = 0
@@ -259,6 +265,9 @@ is
                and N32 (X_Len) - 1 <= X'Last
                and CRT.Prime_Len > 0
                and 2 * Natural (CRT.Prime_Len) = Mod_Len;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (RSA_Private_CRT, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Sign a message hash using RSA-PSS-RSAE.
    --
@@ -296,7 +305,7 @@ is
       Pub_Exp   : in     Unsigned_32 := 0;
       CRT       : in     CRT_Params  := No_CRT)
    with Pre => Mod_Len >= 64 and then Mod_Len <= Max_RSA_Bytes
-               and then Hash_Len in 32 | 48 | 64
+               and then Hash_Len = PSS_Hash_Length (Hash_Alg)
                and then M_Hash'First = 0
                and then M_Hash'Last >= N32 (Hash_Len) - 1
                and then Modulus'First = 0
@@ -311,7 +320,13 @@ is
                and then Signature'Last >= N32 (Mod_Len) - 1
                and then Signature'Last < N32'Last,
         Post => Sig_Len <= Mod_Len               --  signature <= modulus size
-                and Sig_Len <= Max_RSA_Bytes;     --  absolute bound
+                and Sig_Len <= Max_RSA_Bytes     --  absolute bound
+                and (if not OK then
+                       Sig_Len = 0
+                       and then (for all I in Signature'Range => Signature (I) = 0));
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Sign_PSS, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  RSA PKCS#1 v1.5 sign (RFC 8017 §8.2.1, §9.2 EMSA-PKCS1-v1_5).
    --  Hash_Len picks the DigestInfo prefix: 32=SHA256, 48=SHA384,
@@ -346,6 +361,12 @@ is
                and then Signature'Last >= N32 (Mod_Len) - 1
                and then Signature'Last < N32'Last,
         Post => Sig_Len <= Mod_Len
-                and Sig_Len <= Max_RSA_Bytes;
+                and Sig_Len <= Max_RSA_Bytes
+                and (if not OK then
+                       Sig_Len = 0
+                       and then (for all I in Signature'Range => Signature (I) = 0));
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Sign_PKCS1_v1_5, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
 end SPARKTLSCrypto.RSA;

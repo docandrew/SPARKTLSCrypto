@@ -6,8 +6,8 @@
 with Interfaces;           use Interfaces;
 with SPARKTLSCrypto.Fiat_25519;  use SPARKTLSCrypto.Fiat_25519;
 with SPARKTLSCrypto.Ed25519_Base_Table;
+with SPARKTLSCrypto.Hashing.SHA512;
 with SPARKNaCl;
-with SPARKNaCl.Hashing.SHA512;
 
 package body SPARKTLSCrypto.Ed25519 with
    SPARK_Mode => On
@@ -258,7 +258,12 @@ is
    ----------------------------------------------------------------------------
 
    function Scalarbase (S : Bytes_32) return Ext_Point with
-      Post => Is_Valid (Scalarbase'Result)
+      Post => Is_Valid (Scalarbase'Result);
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Scalarbase, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+
+   function Scalarbase (S : Bytes_32) return Ext_Point
    is
       Identity : constant Ext_Point :=
         (X => Fiat_25519.FE_Zero, Y => Fiat_25519.FE_One,
@@ -598,6 +603,9 @@ is
 
    function ModL (X_In : I64_Seq_64) return Bytes_32
    with Pre => (for all K in Index_64 => X_In (K) in 0 .. Max_X_Limb);
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (ModL, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    function ModL (X_In : I64_Seq_64) return Bytes_32
    is
@@ -1018,16 +1026,24 @@ is
       pragma Warnings (GNATProve, Off, "unused assignment");
       pragma Warnings (GNATProve, Off, "XL*not used after the call");
       Finalize;
+      XL := (others => 0);
+      pragma Inspection_Point (XL);
       return R;
    end ModL;
 
-   --  SHA-512 hash wrapper
-   procedure Hash (Output : out Bytes_64; Input : in Byte_Seq) is
+   --  SHA-512 hash wrapper (uses strubbed/sanitizing SPARKTLSCrypto.Hashing.SHA512)
+   procedure Hash (Output : out Bytes_64; Input : in Byte_Seq)
+   with Pre => Input'Last < N32'Last - 256
+   is
+      D : SPARKTLSCrypto.Hashing.SHA512.Digest;
    begin
-      SPARKNaCl.Hashing.SHA512.Hash (Output, Input);
+      SPARKTLSCrypto.Hashing.SHA512.Hash (D, Input);
+      Output := Bytes_64 (D);
    end Hash;
 
-   function Hash_Reduce (M : Byte_Seq) return Bytes_32 is
+   function Hash_Reduce (M : Byte_Seq) return Bytes_32
+   with Pre => M'Last < N32'Last - 256
+   is
       H : Bytes_64;
       X : I64_Seq_64;
    begin
@@ -1064,17 +1080,6 @@ is
       SK (32 .. 63) := PK;
 
       --  Scrub expanded secret scalar and nonce prefix (D) from stack.
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (Byte_Seq (D));
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "unused assignment");
-      D := (others => 0);
-      pragma Inspection_Point (D);
-      pragma Warnings (GNATprove, On, "unused assignment");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Keypair;
 
    procedure Sign
@@ -1158,18 +1163,6 @@ is
 
       --  Scrub the signing scalar and prefix (D), the nonce (R) and the
       --  unreduced s = r + h*d (X). H and the point [r]B are public.
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (Byte_Seq (D));
-      SPARKNaCl.Sanitize (Byte_Seq (R));
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "unused assignment");
-      X := (others => 0);
-      pragma Inspection_Point (X);
-      pragma Warnings (GNATprove, On, "unused assignment");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Sign;
 
    --  RFC 8032 §5.1.7: Ed25519 verification requires the scalar S
@@ -1237,7 +1230,7 @@ is
       P := Point_Add (P, Q);
       T := Pack (P);
 
-      --  Constant-time comparison
+      --  Public verification comparison (all inputs are public)
       Valid := Byte_Seq (SM (0 .. 31)) = Byte_Seq (T);
       if not Valid then
          M := (others => 0);
@@ -1278,11 +1271,6 @@ is
 
       --  E is the clamped private scalar; the point and its coordinates
       --  are functions of it. (The stack-residue scan found the E copy.)
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (Byte_Seq (E));
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Scalar_Mult_Base_To_Montgomery;
 
    function Test_ASR_8 (X : I64) return I64 is

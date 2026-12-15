@@ -19,12 +19,18 @@ is
      (Q : out Bytes_32;
       N : in  Bytes_32;
       P : in  Bytes_32);
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Scalar_Mult, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Fixed-base: Q = clamp(N) * basepoint(9)
    --  Uses windowed Edwards internally for ~2x speedup over Scalar_Mult.
    procedure Scalar_Mult_Base
      (Q : out Bytes_32;
       N : in  Bytes_32);
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Scalar_Mult_Base, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Test helper: encode(decode(input)) round-trip
    --  Test helper: FE multiply two encoded values

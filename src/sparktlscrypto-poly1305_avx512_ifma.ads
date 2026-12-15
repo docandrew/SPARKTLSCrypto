@@ -37,6 +37,12 @@ is
      (Output :    out Bytes_16;
       M      : in     Byte_Seq;
       K      : in     SPARKNaCl.MAC.Poly_1305_Key)
-   with Pre => Has_AVX512_IFMA_Poly1305 and then M'Last < N32'Last;
+   with Pre => Has_AVX512_IFMA_Poly1305
+               and then M'Length > 0
+               and then M'First >= 0
+               and then M'Last <= N32'Last - 16;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Onetimeauth, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
 end SPARKTLSCrypto.Poly1305_AVX512_IFMA;

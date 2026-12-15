@@ -29,10 +29,14 @@ is
    --    K : output nonce, big-endian, in [1, n-1]
    --  Internally uses HMAC-SHA-256 as the DRBG primitive.
    procedure Derive_K_P256
-     (D :     Bytes_32;
-      H :     Bytes_32;
-      K : out Bytes_32;
-      OK : out Boolean);
+     (D  :     Bytes_32;
+      H  :     Bytes_32;
+      K  : out Bytes_32;
+      OK : out Boolean)
+   with Post => (if not OK then (for all I in K'Range => K (I) = 0));
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Derive_K_P256, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  Derive the per-signature nonce K for ECDSA-P-384.
    --    D : private key scalar (48 bytes, big-endian, in [1, n-1])
@@ -40,9 +44,13 @@ is
    --    K : output nonce, big-endian, in [1, n-1]
    --  Internally uses HMAC-SHA-384 as the DRBG primitive.
    procedure Derive_K_P384
-     (D :     Bytes_48;
-      H :     Bytes_48;
-      K : out Bytes_48;
-      OK : out Boolean);
+     (D  :     Bytes_48;
+      H  :     Bytes_48;
+      K  : out Bytes_48;
+      OK : out Boolean)
+   with Post => (if not OK then (for all I in K'Range => K (I) = 0));
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Derive_K_P384, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
 end SPARKTLSCrypto.RFC6979;

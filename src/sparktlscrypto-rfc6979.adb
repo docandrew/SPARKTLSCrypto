@@ -67,7 +67,9 @@ is
       return Byte (Shift_Right (W or (0 - W), 15) and 1);
    end CT_Nonzero;
 
-   function Valid_K_P256 (V : Bytes_32) return Byte is
+   function Valid_K_P256 (V : Bytes_32) return Byte
+   with Post => Valid_K_P256'Result in 0 | 1
+   is
       Z      : Byte := 0;
       Borrow : Unsigned_16 := 0;
       T      : Unsigned_16;
@@ -105,7 +107,9 @@ is
       end loop;
    end Reduce_P384;
 
-   function Valid_K_P384 (V : Bytes_48) return Byte is
+   function Valid_K_P384 (V : Bytes_48) return Byte
+   with Post => Valid_K_P384'Result in 0 | 1
+   is
       Z      : Byte := 0;
       Borrow : Unsigned_16 := 0;
       T      : Unsigned_16;
@@ -190,6 +194,10 @@ is
       --  decision depends on secret-derived K, so run a fixed number
       --  of candidate draws and branchlessly keep the first valid one.
       for Attempt in 1 .. Max_Candidates loop
+         pragma Loop_Invariant (Have in 0 | 1);
+         pragma Loop_Invariant
+           (if Have = 0 then (for all J in Index_32 => K (J) = 0));
+
          SPARKTLSCrypto.MAC.HMAC_SHA_256
            (Output => Tmp, M => Byte_Seq (V), K => Byte_Seq (DRBG_Key));
          V := Bytes_32 (Tmp);
@@ -199,6 +207,9 @@ is
          Take   := Valid and (Have xor 1);
          Mask   := -Take;
          for I in Index_32 loop
+            pragma Loop_Invariant
+              (if Mask = 0 then
+                 (for all J in Index_32 => K (J) = K'Loop_Entry (J)));
             K (I) := (Candidate (I) and Mask) or (K (I) and not Mask);
          end loop;
          Have := Have or Valid;
@@ -221,16 +232,6 @@ is
       --  Scrub the DRBG state (K, V), the HMAC inputs (Buf carries the
       --  private key), the last HMAC output and the candidate: any of
       --  them reveals the nonce, and the nonce reveals the key.
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize (Byte_Seq (V));
-      Sanitize (Byte_Seq (DRBG_Key));
-      Sanitize (Buf);
-      Sanitize (Retry_Buf);
-      Sanitize (Byte_Seq (Tmp));
-      Sanitize (Byte_Seq (Candidate));
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Derive_K_P256;
 
    ----------------------------------------------------------------
@@ -291,6 +292,10 @@ is
       --  Use fixed candidate draws and branchless first-valid
       --  selection for the same reason as P-256 above.
       for Attempt in 1 .. Max_Candidates loop
+         pragma Loop_Invariant (Have in 0 | 1);
+         pragma Loop_Invariant
+           (if Have = 0 then (for all J in Index_48 => K (J) = 0));
+
          SPARKTLSCrypto.HMAC384.HMAC_SHA_384
            (Output => Tmp, M => Byte_Seq (V), K => Byte_Seq (DRBG_Key));
          V := Bytes_48 (Tmp);
@@ -300,6 +305,9 @@ is
          Take   := Valid and (Have xor 1);
          Mask   := -Take;
          for I in Index_48 loop
+            pragma Loop_Invariant
+              (if Mask = 0 then
+                 (for all J in Index_48 => K (J) = K'Loop_Entry (J)));
             K (I) := (Candidate (I) and Mask) or (K (I) and not Mask);
          end loop;
          Have := Have or Valid;
@@ -322,16 +330,6 @@ is
       --  Scrub the DRBG state (K, V), the HMAC inputs (Buf carries the
       --  private key), the last HMAC output and the candidate: any of
       --  them reveals the nonce, and the nonce reveals the key.
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize (Byte_Seq (V));
-      Sanitize (Byte_Seq (DRBG_Key));
-      Sanitize (Buf);
-      Sanitize (Retry_Buf);
-      Sanitize (Byte_Seq (Tmp));
-      Sanitize (Byte_Seq (Candidate));
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Derive_K_P384;
 
 end SPARKTLSCrypto.RFC6979;

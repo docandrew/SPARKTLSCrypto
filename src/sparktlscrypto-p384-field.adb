@@ -139,13 +139,6 @@ is
 
       Dst := SPARKTLSCrypto.Fiat_P384.To_Montgomery (Raw);
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (LE);
-      Sanitize_FE (Raw);
-      Sanitize_FE (Diff);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Bytes_To_FE;
 
    procedure FE_To_Bytes
@@ -164,12 +157,6 @@ is
          Dst (Dst'First + I) := LE (47 - I);
       end loop;
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize_FE (Non_Monty);
-      SPARKNaCl.Sanitize (LE);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end FE_To_Bytes;
 
    function Coord_Below_P_Mask (Bytes : Byte_Seq) return Unsigned_64 is
@@ -261,25 +248,6 @@ is
       Square_N (T, 2);
       D := Mul_F384 (T, A);                   --  ... 0 1 = p384 - 2
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize_FE (X2);
-      Sanitize_FE (X3);
-      Sanitize_FE (X6);
-      Sanitize_FE (X12);
-      Sanitize_FE (X15);
-      Sanitize_FE (X30);
-      Sanitize_FE (X31);
-      Sanitize_FE (X32);
-      Sanitize_FE (X62);
-      Sanitize_FE (X63);
-      Sanitize_FE (X126);
-      Sanitize_FE (X127);
-      Sanitize_FE (X254);
-      Sanitize_FE (X255);
-      Sanitize_FE (T);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end FE_Inv;
 
    ---------------------------------------------------------------
@@ -435,12 +403,6 @@ is
       Pt.Y := Mul_F384 (T1, Pt.Y);
       Pt.Z := Mul_F384 (Pt.Z, ZI);
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize_FE (ZI);
-      Sanitize_FE (T1);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end To_Affine;
 
    procedure Make_Generator (G : out Jacobian) is

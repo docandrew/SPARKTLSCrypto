@@ -47,6 +47,7 @@ is
          "    vmovdqu %%ymm1, 32(%0)" & ASCII.LF &
          "    vpxor  %%ymm0, %%ymm0, %%ymm0" & ASCII.LF &
          "    vpxor  %%ymm1, %%ymm1, %%ymm1" & ASCII.LF &
+         "    vpxor  %%ymm2, %%ymm2, %%ymm2" & ASCII.LF &
          "    vpxor  %%ymm5, %%ymm5, %%ymm5" & ASCII.LF &
          "    vpxor  %%ymm6, %%ymm6, %%ymm6" & ASCII.LF &
          "    vpxor  %%ymm7, %%ymm7, %%ymm7" & ASCII.LF &

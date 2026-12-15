@@ -35,4 +35,9 @@ is
                (if Info'Length > 0 then Info'First = 0) and
                Info'Last < N32'Last - 256;
 
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Extract, "strub", "internal");
+   pragma Machine_Attribute (Expand, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+
 end SPARKTLSCrypto.HKDF384;

@@ -24,6 +24,9 @@ is
                    M      : in  Byte_Seq)
    with Global => null, Always_Terminates,
         Pre => M'Last < N32'Last - 256;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Hash, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    function Hash (M : in Byte_Seq) return Digest
    with Global => null, Pre => M'Last < N32'Last - 256;

@@ -77,7 +77,10 @@ is
                            Unsigned_32'Asm_Input ("c", 0)),
               Volatile => True);
          pragma Unreferenced (EAX, ECX, EDX);
-         return (EBX and 16#0001_0000#) /= 0;
+         --  CRY-R6-H1: Compiled with -mavx512f -mavx512dq -mavx512vl (GCC
+         --  -fzero-call-used-regs emits EVEX.128 vxorps xmm16..31 which
+         --  requires DQ + VL in addition to F). Gate on all three bits.
+         return (EBX and 16#8003_0000#) = 16#8003_0000#;
       end;
    end Detect_AVX512F;
 
@@ -366,8 +369,13 @@ is
       for Saved'Alignment use 64;
       pragma Warnings (On, "alignment*");
       Cnt_Reg  : Unsigned_32 := Counter;
-      Buf_Addr : constant System.Address := Buf (Buf'First)'Address;
+      Buf_Addr : System.Address;
    begin
+      --  Defense-in-depth runtime guard when compiled without -gnata.
+      if Buf'Length /= 1024 or else Counter > Unsigned_32'Last - 15 then
+         raise Constraint_Error;
+      end if;
+      Buf_Addr := Buf (Buf'First)'Address;
       Asm
        (--===== State init =====
         "vmovdqa64 (%4), %%zmm0"             & ASCII.LF & ASCII.HT &
@@ -433,6 +441,57 @@ is
 
         --  XOR each stream's zmm with Buf in place + store back.
         XOR_Store_Buf                                            &
+
+        --  Scrub Saved (1024-byte stack copy of initial state/key) and all
+        --  zmm0..zmm31 vector registers before returning.
+        "vpxord    %%zmm0,  %%zmm0,  %%zmm0"  & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0,    (%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0,  64(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 128(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 192(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 256(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 320(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 384(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 448(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 512(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 576(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 640(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 704(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 768(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 832(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 896(%0)"           & ASCII.LF & ASCII.HT &
+        "vmovdqa64 %%zmm0, 960(%0)"           & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm1,  %%zmm1,  %%zmm1"  & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm2,  %%zmm2,  %%zmm2"  & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm3,  %%zmm3,  %%zmm3"  & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm4,  %%zmm4,  %%zmm4"  & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm5,  %%zmm5,  %%zmm5"  & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm6,  %%zmm6,  %%zmm6"  & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm7,  %%zmm7,  %%zmm7"  & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm8,  %%zmm8,  %%zmm8"  & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm9,  %%zmm9,  %%zmm9"  & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm10, %%zmm10, %%zmm10" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm11, %%zmm11, %%zmm11" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm12, %%zmm12, %%zmm12" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm13, %%zmm13, %%zmm13" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm14, %%zmm14, %%zmm14" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm15, %%zmm15, %%zmm15" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm16, %%zmm16, %%zmm16" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm17, %%zmm17, %%zmm17" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm18, %%zmm18, %%zmm18" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm19, %%zmm19, %%zmm19" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm20, %%zmm20, %%zmm20" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm21, %%zmm21, %%zmm21" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm22, %%zmm22, %%zmm22" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm23, %%zmm23, %%zmm23" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm24, %%zmm24, %%zmm24" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm25, %%zmm25, %%zmm25" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm26, %%zmm26, %%zmm26" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm27, %%zmm27, %%zmm27" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm28, %%zmm28, %%zmm28" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm29, %%zmm29, %%zmm29" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm30, %%zmm30, %%zmm30" & ASCII.LF & ASCII.HT &
+        "vpxord    %%zmm31, %%zmm31, %%zmm31" & ASCII.LF & ASCII.HT &
         "vzeroupper",
         Inputs => (System.Address'Asm_Input ("r", Saved'Address),       --  %0
                    System.Address'Asm_Input ("r", K'Address),           --  %1
@@ -453,5 +512,8 @@ is
    end Encrypt_1024_InPlace;
 
 begin
-   Has_AVX512_ChaCha20 := (not SPARKTLSCrypto.CPU.Portable_Only) and then Detect_AVX512F;
+   Has_AVX512_ChaCha20 :=
+     (not SPARKTLSCrypto.CPU.Portable_Only)
+     and then SPARKTLSCrypto.CPU.Has_AVX2
+     and then Detect_AVX512F;
 end SPARKTLSCrypto.ChaCha20_AVX512;

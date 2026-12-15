@@ -18,6 +18,7 @@
     let
       systems = [
         "x86_64-linux"
+        "aarch64-linux"
       ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
     in
@@ -26,11 +27,15 @@
         system:
         let
           pkgs = import nixpkgs { inherit system; };
+          alirePackages =
+            if system == "x86_64-linux" then
+              [ pkgs.alire ]
+            else
+              [ ];
         in
         {
           default = pkgs.mkShell {
-            packages = with pkgs; [
-              alire
+            packages = alirePackages ++ (with pkgs; [
               bash
               coreutils
               findutils
@@ -42,10 +47,11 @@
               openssl
               openssl.dev
               patchelf
+              python3
               valgrind
               valgrind.dev
               which
-            ];
+            ]);
 
             shellHook = ''
               export C_INCLUDE_PATH="${pkgs.valgrind.dev}/include''${C_INCLUDE_PATH:+:$C_INCLUDE_PATH}"

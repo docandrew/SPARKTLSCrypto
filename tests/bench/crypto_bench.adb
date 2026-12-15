@@ -9,6 +9,13 @@ with Ada.Real_Time;       use Ada.Real_Time;
 with Interfaces;          use Interfaces;
 with System.Machine_Code; use System.Machine_Code;
 with SPARKNaCl;           use SPARKNaCl;
+with SPARKNaCl.AES;
+with SPARKNaCl.Core;
+with SPARKTLSCrypto.AES_GCM;
+with SPARKTLSCrypto.ChaCha20_Poly1305;
+with SPARKTLSCrypto.MAC;
+with SPARKTLSCrypto.HMAC384;
+with SPARKTLSCrypto.Hashing.SHA256;
 with SPARKTLSCrypto.RSA;
 with SPARKTLSCrypto.BigNat64;
 with SPARKTLSCrypto.Fiat_P256;
@@ -429,6 +436,73 @@ begin
       end loop;
       Sink := Sink xor Unsigned_8 (Pt.Y (0) and 255);
       Report ("P-256 To_Affine (inversion mod p)", S2, To_Duration (Clock - W0));
+   end;
+
+   --  Symmetric AEAD (16 KB TLS record) & HMAC (64 B) benchmarks
+   declare
+      N_Bulk : constant := 2000;
+      N_HMAC : constant := 10000;
+      Sb1, Sb2 : Samples (1 .. N_Bulk);
+      Sh1, Sh2 : Samples (1 .. N_HMAC);
+      Buf    : Byte_Seq (0 .. 16383) := (others => 16#42#);
+      AAD    : constant Byte_Seq (0 .. 12) := (others => 16#11#);
+      Nonce  : Bytes_12 := (others => 16#22#);
+      Tag    : Bytes_16;
+      K16_R  : constant Bytes_16 := (others => 16#33#);
+      K32_R  : constant Bytes_32 := (others => 16#44#);
+      K128   : SPARKNaCl.AES.AES128_Key;
+      Ctx    : SPARKTLSCrypto.AES_GCM.Prepared_Key;
+      CK     : SPARKNaCl.Core.ChaCha20_Key;
+      Msg64  : constant Byte_Seq (0 .. 63) := (others => 16#55#);
+      Key48  : constant Byte_Seq (0 .. 47) := (others => 16#66#);
+      D256   : SPARKTLSCrypto.Hashing.SHA256.Digest;
+      D384   : SPARKTLSCrypto.HMAC384.Digest_384;
+      T0     : Unsigned_64;
+      W0     : Time;
+   begin
+      SPARKNaCl.AES.Construct (K128, K16_R);
+      SPARKTLSCrypto.AES_GCM.Prepare_128 (Ctx, K128);
+      SPARKNaCl.Core.Construct (CK, K32_R);
+
+      W0 := Clock;
+      for I in 1 .. N_Bulk loop
+         Nonce (11) := Unsigned_8 (I mod 256);
+         T0 := Rdtsc;
+         SPARKTLSCrypto.AES_GCM.Encrypt_Prepared (Buf, Tag, Nonce, Ctx, AAD);
+         Sb1 (I) := Rdtsc - T0;
+      end loop;
+      Sink := Sink xor Unsigned_8 (Tag (0));
+      Report ("AES-128-GCM Prepared (16 KB)", Sb1, To_Duration (Clock - W0));
+      SPARKTLSCrypto.AES_GCM.Clear (Ctx);
+
+      W0 := Clock;
+      for I in 1 .. N_Bulk loop
+         Nonce (11) := Unsigned_8 (I mod 256);
+         T0 := Rdtsc;
+         SPARKTLSCrypto.ChaCha20_Poly1305.Encrypt_InPlace
+           (Buf, Tag, SPARKNaCl.Core.ChaCha20_IETF_Nonce (Nonce), CK, AAD);
+         Sb2 (I) := Rdtsc - T0;
+      end loop;
+      Sink := Sink xor Unsigned_8 (Tag (0));
+      Report ("ChaCha20-Poly1305 InPlace (16 KB)", Sb2, To_Duration (Clock - W0));
+
+      W0 := Clock;
+      for I in 1 .. N_HMAC loop
+         T0 := Rdtsc;
+         SPARKTLSCrypto.MAC.HMAC_SHA_256 (D256, Msg64, Byte_Seq (K32_R));
+         Sh1 (I) := Rdtsc - T0;
+      end loop;
+      Sink := Sink xor Unsigned_8 (D256 (0));
+      Report ("HMAC-SHA-256 (64 B)", Sh1, To_Duration (Clock - W0));
+
+      W0 := Clock;
+      for I in 1 .. N_HMAC loop
+         T0 := Rdtsc;
+         SPARKTLSCrypto.HMAC384.HMAC_SHA_384 (D384, Msg64, Key48);
+         Sh2 (I) := Rdtsc - T0;
+      end loop;
+      Sink := Sink xor Unsigned_8 (D384 (0));
+      Report ("HMAC-SHA-384 (64 B)", Sh2, To_Duration (Clock - W0));
    end;
    Put_Line ("  (sink" & Sink'Image & ")");
 end Crypto_Bench;

@@ -52,12 +52,6 @@ is
          SPARKTLSCrypto.MAC.HMAC_SHA_256 (D, S.V, S.K);
          S.V := D;
       end if;
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize (Msg);
-      Scrub_Bytes_32 (D);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Update;
 
    procedure Instantiate
@@ -79,11 +73,6 @@ is
             Counter => 0, Interval => Reseed_Interval, Live => True);
       Update (S, Seed);
       S.Counter := 1;
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize (Seed);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Instantiate;
 
    procedure Reseed
@@ -99,11 +88,6 @@ is
       end if;
       Update (S, Seed);
       S.Counter := 1;
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize (Seed);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Reseed;
 
    procedure Generate
@@ -146,11 +130,6 @@ is
       --  Step 7
       S.Counter := S.Counter + 1;
       OK := True;
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Scrub_Bytes_32 (D);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Generate;
 
    procedure Sanitize (S : out State) is
@@ -220,12 +199,6 @@ is
       Generate (S, Empty, Out2, OK2);
       Match := (OK1 and OK2) and then Out2 = KAT_Expected;
       Sanitize (S);
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize (Out1);
-      Sanitize (Out2);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
       return Match;
    end Self_Test;
 

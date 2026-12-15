@@ -19,7 +19,7 @@ fi
 # directory, see SPARKTLSCrypto.Tier_Config) so memcheck's taint tracking
 # covers the assembly. Valgrind 3.22 executes mulx/adcx/adox.
 # CTGRIND_PORTABLE=1 checks the portable path instead.
-if [ "${CTGRIND_PORTABLE:-0}" = "1" ]; then
+if [ "${CTGRIND_PORTABLE:-0}" = "1" ] || [ "$(uname -m)" != "x86_64" ]; then
   export SPARKTLSCRYPTO_ASM=disabled
 else
   export SPARKTLSCRYPTO_ASM=assume_bmi2_adx
@@ -179,10 +179,14 @@ else
 fi
 
 echo "Restoring optimize build..."
+restore_asm="enabled"
+if [ "$(uname -m)" != "x86_64" ]; then
+  restore_asm="disabled"
+fi
 restore_log="$(mktemp)"
 (
   cd "$ROOT" &&
-  SPARKTLSCRYPTO_ASM=enabled SPARKTLSCRYPTO_U128=native SPARKTLSCRYPTO_BUILD_MODE=optimize alr -n --no-tty build >"$restore_log" 2>&1
+  SPARKTLSCRYPTO_ASM="$restore_asm" SPARKTLSCRYPTO_U128=native SPARKTLSCRYPTO_BUILD_MODE=optimize alr -n --no-tty build >"$restore_log" 2>&1
 )
 restore_status=$?
 if [ "$restore_status" -ne 0 ]; then

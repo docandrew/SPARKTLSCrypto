@@ -125,16 +125,6 @@ is
       end loop;
       P := Q;
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      for W in Window loop
-         Sanitize_Jacobian (T (W));
-      end loop;
-      Sanitize_Jacobian (Q);
-      Sanitize_Jacobian (U);
-      Sanitize_Jacobian (Sel);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end P384_Mul;
 
    ---------------------------------------------------------------
@@ -281,23 +271,6 @@ is
 
       P := Q;
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "unused assignment");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (S);
-      W := (others => 0);
-      pragma Inspection_Point (W);
-      Sanitize_FE (Lam2);
-      Sanitize_FE (Lam3);
-      Sanitize_FE (Neg_Y);
-      Sanitize_FE (Sel.X);
-      Sanitize_FE (Sel.Y);
-      Sanitize_Jacobian (Q);
-      Sanitize_Jacobian (T);
-      Sanitize_Jacobian (U);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "unused assignment");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Mulgen_Core;
 
    ---------------------------------------------------------------
@@ -363,21 +336,6 @@ is
          Lam_Raw (I) := (One_Raw (I) and Bad) or (Lam_Raw (I) and not Bad);
       end loop;
       Lam := SPARKTLSCrypto.Fiat_P384.To_Montgomery (Lam_Raw);
-
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "unused assignment");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      KL := (others => 0);
-      Res := (others => 0);
-      R64 := 0;
-      Carry := 0;
-      Prod := Zero;
-      SPARKNaCl.Sanitize (LE);
-      Sanitize_FE (Lam_Raw);
-      pragma Inspection_Point (KL, Res, R64, Carry, Prod);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "unused assignment");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Blinding_Inputs;
 
    ---------------------------------------------------------------
@@ -422,11 +380,6 @@ is
       P384_Mul (Q, SK, 48);
 
       if FE_Is_Zero (Q.Z) then
-         pragma Warnings (GNATprove, Off, "statement has no effect");
-         pragma Warnings (GNATprove, Off, "*is set by*");
-         Sanitize_Jacobian (Q);
-         pragma Warnings (GNATprove, On, "*is set by*");
-         pragma Warnings (GNATprove, On, "statement has no effect");
          return;
       end if;
 
@@ -435,12 +388,6 @@ is
       Secret := Bytes_48 (Coords);
       OK := True;
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize_Jacobian (Q);
-      SPARKNaCl.Sanitize (Coords);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end P384_ECDHE;
 
    procedure Scalar_Mul_Blinded
@@ -458,13 +405,6 @@ is
       P_Pt.Z := Mul_F384 (P_Pt.Z, Lam);
       P384_Mul (P_Pt, KB, Blind_Len);
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (KB);
-      Sanitize_FE (Lam);
-      Sanitize_FE (Lam2);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end Scalar_Mul_Blinded;
 
    procedure P384_Mulgen_Blinded
@@ -484,13 +424,6 @@ is
       FE_To_Bytes (PK_Out (1 .. 48), G.X);
       FE_To_Bytes (PK_Out (49 .. 96), G.Y);
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      SPARKNaCl.Sanitize (KB);
-      Sanitize_FE (Lam);
-      Sanitize_Jacobian (G);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end P384_Mulgen_Blinded;
 
    procedure P384_ECDHE_Blinded
@@ -514,11 +447,6 @@ is
       Make_Point (Q, Peer_PK (1 .. 48), Peer_PK (49 .. 96));
       Scalar_Mul_Blinded (Q, SK, Blind);
       if FE_Is_Zero (Q.Z) then
-         pragma Warnings (GNATprove, Off, "statement has no effect");
-         pragma Warnings (GNATprove, Off, "*is set by*");
-         Sanitize_Jacobian (Q);
-         pragma Warnings (GNATprove, On, "*is set by*");
-         pragma Warnings (GNATprove, On, "statement has no effect");
          return;
       end if;
       To_Affine (Q);
@@ -526,12 +454,6 @@ is
       Secret := Bytes_48 (Coords);
       OK := True;
 
-      pragma Warnings (GNATprove, Off, "statement has no effect");
-      pragma Warnings (GNATprove, Off, "*is set by*");
-      Sanitize_Jacobian (Q);
-      SPARKNaCl.Sanitize (Coords);
-      pragma Warnings (GNATprove, On, "*is set by*");
-      pragma Warnings (GNATprove, On, "statement has no effect");
    end P384_ECDHE_Blinded;
 
    ---------------------------------------------------------------

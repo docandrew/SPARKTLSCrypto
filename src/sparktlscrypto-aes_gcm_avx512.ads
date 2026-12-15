@@ -90,6 +90,9 @@ is
      (H        : in     Bytes_16;
       H_Powers :    out Pre_H_Powers_16)
    with Pre => Has_AVX512_AES_GCM;
+   pragma Warnings (GNATprove, Off, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
+   pragma Machine_Attribute (Compute_H_Powers_16, "strub", "internal");
+   pragma Warnings (GNATprove, On, "pragma ""MACHINE_ATTRIBUTE"" ignored*");
 
    --  S := ((S ^ B0) * H^16) ^ (B1 * H^15) ^ ... ^ (B15 * H)
    --  Performs 16 lane-parallel multiplies (16 vpclmulqdq instructions

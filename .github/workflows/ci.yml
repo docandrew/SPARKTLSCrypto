@@ -21,7 +21,16 @@ jobs:
     env:
       ALR_NON_INTERACTIVE: "1"
       NO_COLOR: "1"
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    name: check (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     steps:
       # actions/checkout@v4
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -31,18 +40,35 @@ jobs:
       # DeterminateSystems/nix-installer-action@v16
       - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d
 
+      - uses: alire-project/setup-alire@8398015c233537c928d12293d46c0dcecb54434c # v5
+        if: matrix.arch == 'aarch64'
+        with:
+          version: "2.1.0"
+          toolchain: "gnat_native gprbuild"
+
       - name: Build and smoke test
         run: nix develop --command bash ci/check.sh
       - name: Differential fuzz (tiers vs proven SPARK, 60 s)
+        if: matrix.arch == 'x86_64'
         run: nix develop --command bash ci/fuzz.sh 60
       - name: Instruction-set gate (DOIT allowlists)
+        if: matrix.arch == 'x86_64'
         run: nix develop --command bash ci/mnemonics.sh
 
   ctgrind:
     env:
       ALR_NON_INTERACTIVE: "1"
       NO_COLOR: "1"
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    name: ctgrind (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     steps:
       # actions/checkout@v4
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -51,6 +77,12 @@ jobs:
 
       # DeterminateSystems/nix-installer-action@v16
       - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d
+
+      - uses: alire-project/setup-alire@8398015c233537c928d12293d46c0dcecb54434c # v5
+        if: matrix.arch == 'aarch64'
+        with:
+          version: "2.1.0"
+          toolchain: "gnat_native gprbuild"
 
       - name: Constant-time ctgrind checks
         run: nix develop --command bash ci/timing.sh ctgrind
