@@ -108,12 +108,24 @@ project SPARKTLSCrypto is
    --  every digest was wrong; with this flag, or at -O1, or with GNAT 13.2,
    --  all were right. Optimised modes only: -Og does not run the pass.
    Build_Switches := ();
+   --  Valgrind memcheck treats __strub_leave's below-SP zeroing as invalid
+   --  stack writes and refuses to extend the stack across unmapped pages when
+   --  SP has already popped (causing intermittent STORAGE_ERROR in RSA CRT).
+   --  Disable strub in ctgrind builds only; optimize / native / debug keep
+   --  -fstrub=all (verified by ci/residue.sh).
    Hardening_Switches := ("-fzero-call-used-regs=used", "-fstrub=all");
    --  -fstrub=relaxed keeps hot asm leaf kernels at zero strub overhead while
    --  honoring explicit pragma Machine_Attribute (..., "strub", ...) on
    --  key-setup helpers (Compute_H_Powers, Compute_H_Powers_16, GF128_Mul)
    --  without rejecting System.Assertions.Raise_Assert_Failure under -gnata.
    No_Strub_Leaf := ("-fstrub=relaxed");
+   case Build_Mode is
+      when "ctgrind" =>
+         Hardening_Switches := ("-fzero-call-used-regs=used", "-fstrub=disable");
+         No_Strub_Leaf      := ("-fstrub=disable");
+      when others =>
+         null;
+   end case;
    AES_NI_Switches := ("-maes", "-mpclmul", "-mssse3") & No_Strub_Leaf;
    ADX_Switches    := ("-mbmi2", "-madx") & No_Strub_Leaf;
    AVX2_Switches   := ("-mavx2") & No_Strub_Leaf;
