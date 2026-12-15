@@ -18,6 +18,7 @@ int openssl_gcm(const unsigned char *key, int bits, const unsigned char *iv,
 }
 
 #include <stdint.h>
+#if defined(__x86_64__) || defined(__i386__)
 #include <x86intrin.h>
 uint64_t prepared_ticks(void) {
     _mm_lfence();
@@ -25,6 +26,20 @@ uint64_t prepared_ticks(void) {
     _mm_lfence();
     return t;
 }
+#elif defined(__aarch64__)
+uint64_t prepared_ticks(void) {
+    uint64_t t;
+    __asm__ volatile("isb\n\tmrs %0, cntvct_el0\n\tisb" : "=r"(t) :: "memory");
+    return t;
+}
+#else
+#include <time.h>
+uint64_t prepared_ticks(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
+}
+#endif
 void prepared_timing_canary(unsigned char secret) {
     volatile unsigned int sink = 0;
     for (unsigned int i = 0; i < (secret == 0 ? 100u : 1u); ++i) sink += i;
